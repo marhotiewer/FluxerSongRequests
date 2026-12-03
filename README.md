@@ -95,6 +95,13 @@ Run `build.bat` again whenever you update this mod.
    The bot asks for *View Channels* and *Send Messages*.
 5. Test it: type `!bsr 25f` in your request channel. The map should appear in your queue in-game.
 
+### Don't use Twitch? Turn it off
+
+BeatSaberPlus always starts its Twitch chat, so without a Twitch token your in-game chat says *"Your Twitch token is
+invalid/expired"* every time. Untick **Twitch** under *Chat platforms* at the top of the Fluxer Settings card and press
+**Save**. Twitch then never connects and never posts in your chat. It's applied right away, and you can tick it again
+whenever you want Twitch back. **Fluxer** can be turned off the same way.
+
 ---
 
 ## For your friends
@@ -123,6 +130,8 @@ Saved in `%LocalAppData%\.ChatPlex\FluxerSongRequests.json`, next to BS+'s own c
 
 | Setting | Default | |
 | --- | --- | --- |
+| `FluxerEnabled` | `true` | Connect to Fluxer |
+| `TwitchEnabled` | `true` | Let BeatSaberPlus' built-in Twitch chat connect. `false` stops it, including its token warnings |
 | `BotToken` | | The bot's token |
 | `Channels` | `[]` | Channel names or IDs. Empty = every text channel the bot can see |
 | `CanSendMessages` | `true` | Let the bot reply |
@@ -136,6 +145,7 @@ Look in `Beat Saber\Logs\_latest.log` for lines starting with `[Fluxer]`.
 
 | Problem | Fix |
 | --- | --- |
+| "Your Twitch token is invalid/expired" in the in-game chat | You don't use Twitch: untick **Twitch** under *Chat platforms* on the Fluxer Settings card |
 | No *Fluxer Settings* card on the settings page | The mod didn't load. Check `FluxerSongRequests.dll` and `ChatPlexSDK_BS.dll` are in `Plugins` and read the log |
 | "Authorization failed: Unknown application" when adding the bot | The invite went to the wrong Fluxer instance. Set the **API URL** (self-hosted) and save first |
 | 404 page when adding the bot | The API URL points at the web app. Use `https://your-domain/api` |
@@ -156,6 +166,7 @@ FluxerSongRequests/          the mod (C#, .NET Framework 4.8, BSIPA plugin)
   Gateway/FluxerGateway.cs   Fluxer gateway v1: hello, identify, heartbeats, resume, reconnect with backoff
   Gateway/FluxerRest.cs      GET /v1/gateway/bot, POST /v1/channels/{id}/messages (in order, retries 429)
   Web/FluxerWebPage.cs       the Fluxer card on BS+'s chat settings page
+  TwitchSwitch.cs            optional off switch for BS+'s built-in Twitch chat
   FluxerConfig.cs            settings file
   manifest.json              BSIPA manifest
 tests/

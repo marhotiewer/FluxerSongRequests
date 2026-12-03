@@ -100,6 +100,10 @@ namespace FluxerSongRequests
 
         public void Start()
         {
+            /// BeatSaberPlus starts its own Twitch service right before this one
+            try { TwitchSwitch.ApplyOnStart(); }
+            catch (Exception l_Exception) { Log.Error("Failed to apply the Twitch setting"); Log.Error(l_Exception); }
+
             lock (m_Lock)
             {
                 if (m_Started)
@@ -125,6 +129,12 @@ namespace FluxerSongRequests
         private void Connect()
         {
             var l_Config = FluxerConfig.Instance;
+            if (!l_Config.FluxerEnabled)
+            {
+                Log.Info("Fluxer is turned off in the chat settings page");
+                return;
+            }
+
             if (string.IsNullOrEmpty(l_Config.BotToken))
             {
                 Log.Info("No bot token set, Fluxer is disabled until one is saved in the chat settings page");

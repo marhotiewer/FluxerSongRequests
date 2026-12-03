@@ -199,6 +199,8 @@ namespace FluxerSongRequests.Tests
             var l_ConnectionsBefore = p_Server.GatewayBotCalls;
             l_Service.WebPageOnPost(new Dictionary<string, string>
             {
+                ["fluxer_enabled"]      = "on",
+                ["fluxer_twitch"]       = "on",
                 ["fluxer_token"]        = Uri.EscapeDataString(TOKEN),
                 ["fluxer_channels"]     = "%23Song-Requests%2C+general",
                 ["fluxer_cansend"]      = "on",
@@ -278,6 +280,8 @@ namespace FluxerSongRequests.Tests
             Section("New token from the settings page");
             l_Service.WebPageOnPost(new Dictionary<string, string>
             {
+                ["fluxer_enabled"]      = "on",
+                ["fluxer_twitch"]       = "on",
                 ["fluxer_token"]        = Uri.EscapeDataString("Bot" + TOKEN_2),
                 ["fluxer_channels"]     = "song-requests",
                 ["fluxer_cansend"]      = "on",
@@ -304,7 +308,7 @@ namespace FluxerSongRequests.Tests
             Section("Stop");
             l_Service.WebPageOnPost(new Dictionary<string, string>
             {
-                ["fluxer_token"] = Uri.EscapeDataString(TOKEN), ["fluxer_channels"] = "song-requests", ["fluxer_apibase"] = Uri.EscapeDataString(ApiUrl(p_Server))
+                ["fluxer_enabled"] = "on", ["fluxer_twitch"] = "on", ["fluxer_token"] = Uri.EscapeDataString(TOKEN), ["fluxer_channels"] = "song-requests", ["fluxer_apibase"] = Uri.EscapeDataString(ApiUrl(p_Server))
             });
             l_Conn = await NextConnection(p_Server);
             await l_Conn.SendAsync(Hello(400));
@@ -326,6 +330,95 @@ namespace FluxerSongRequests.Tests
             await Task.Delay(500);
             Check(p_Server.GatewayBotCalls == l_Calls, "without a token the service stays idle");
             l_Service.Stop();
+
+            Section("Turn Fluxer off and on from the settings page");
+            FluxerConfig.Instance.BotToken = TOKEN;
+            l_Service.Start();
+            l_Conn = await NextConnection(p_Server);
+            await l_Conn.SendAsync(Hello(400));
+            await l_Conn.NextAsync();
+            await l_Conn.DispatchAsync("READY", 1, new JObject { ["session_id"] = "sess-4", ["user"] = new JObject { ["id"] = BOT_ID, ["username"] = "requestbot" } });
+            await l_Conn.DispatchAsync("GUILD_CREATE", 2, GuildCreate());
+            await WaitUntil(() => l_Service.Channels.Count == 1);
+            var l_SystemBeforeOff = s_System.Count;
+            l_Service.WebPageOnPost(SettingsPost(p_Server, p_Fluxer: false, p_Twitch: true));
+            await l_Conn.WaitClosedAsync();
+            Check(!FluxerConfig.Instance.FluxerEnabled, "unticked Fluxer box saved as off");
+            Check(l_Conn.ClientCloseStatus == System.Net.WebSockets.WebSocketCloseStatus.NormalClosure && l_Service.Channels.Count == 0, "turning Fluxer off disconnects and leaves the channels");
+            Check(await TryNextConnection(p_Server, 1500) == null, "nothing reconnects while Fluxer is off");
+            Check(s_System.Count == l_SystemBeforeOff, "turning Fluxer off posts nothing in chat");
+            Check(!l_Service.WebPageHTMLForm().Contains("id=\"fluxer_enabled\" checked"), "form shows the Fluxer box unticked");
+
+            l_Service.Stop();
+            l_Calls = p_Server.GatewayBotCalls;
+            l_Service.Start();
+            await Task.Delay(500);
+            Check(p_Server.GatewayBotCalls == l_Calls, "with Fluxer off, the next game start doesn't connect either");
+
+            l_Service.WebPageOnPost(SettingsPost(p_Server, p_Fluxer: true, p_Twitch: true));
+            l_Conn = await NextConnection(p_Server);
+            Check(FluxerConfig.Instance.FluxerEnabled && l_Conn != null, "ticking Fluxer again connects right away");
+            l_Service.Stop();
+            await l_Conn.WaitClosedAsync();
+
+            Section("Turn Twitch off at game start");
+            var l_Twitch        = new CP_SDK.Chat.Services.Twitch.TwitchService();
+            var l_TwitchSystem  = new ConcurrentQueue<string>();
+            l_Twitch.OnSystemMessage += (s, m) => l_TwitchSystem.Enqueue(m);
+            CP_SDK.Chat.Service.MultiplexerForTests = new CP_SDK.Chat.Services.ChatServiceMultiplexer(new List<IChatService> { l_Twitch, l_Service });
+
+            l_Twitch.HelixAPI.RaiseTokenValidateForTests(false);
+            Check(l_TwitchSystem.Count == 1, "baseline: BeatSaberPlus' Twitch posts the invalid token error");
+
+            FluxerConfig.Instance.TwitchEnabled = false;
+            FluxerConfig.Instance.Save();
+            TwitchSwitch.ResetForTests();
+            l_Twitch.Start();       /// BeatSaberPlus starts Twitch, then Fluxer
+            l_Service.Start();
+            l_Twitch.HelixAPI.RaiseTokenValidateForTests(false);
+            Check(l_TwitchSystem.Count == 1, "Twitch off: no invalid token error in chat");
+            l_Twitch.HelixAPI.RaiseTokenValidateForTests(true);
+            Check(!l_Twitch.ConnectedForTests, "Twitch off: Twitch doesn't connect, even with a valid token");
+            Check(l_Twitch.StopCountForTests == 0 && l_Twitch.StartCountForTests == 1, "at game start Twitch isn't restarted");
+            l_Service.Stop();
+
+            Section("Turn Twitch on and off from the settings page");
+            Check(!l_Service.WebPageHTMLForm().Contains("id=\"fluxer_twitch\" checked"), "form shows the Twitch box unticked");
+            l_Service.WebPageOnPost(SettingsPost(p_Server, p_Fluxer: false, p_Twitch: true));
+            Check(FluxerConfig.Instance.TwitchEnabled, "ticked Twitch box saved as on");
+            Check(l_Twitch.StopCountForTests == 1 && l_Twitch.StartCountForTests == 2, "Twitch restarted so it checks its token again");
+            l_Twitch.HelixAPI.RaiseTokenValidateForTests(true);
+            Check(l_Twitch.ConnectedForTests, "Twitch on: connects with a valid token");
+            l_Twitch.HelixAPI.RaiseTokenValidateForTests(false);
+            Check(l_TwitchSystem.Count == 2, "Twitch on: invalid token error shows again");
+
+            l_Service.WebPageOnPost(SettingsPost(p_Server, p_Fluxer: false, p_Twitch: false));
+            Check(!FluxerConfig.Instance.TwitchEnabled && JObject.Parse(File.ReadAllText(FluxerConfig.FilePath)).Value<bool>("TwitchEnabled") == false, "unticked Twitch box saved to disk as off");
+            Check(l_Twitch.StopCountForTests == 2 && !l_Twitch.ConnectedForTests, "turning Twitch off disconnects it right away");
+            l_Twitch.HelixAPI.RaiseTokenValidateForTests(true);
+            l_Twitch.HelixAPI.RaiseTokenValidateForTests(false);
+            Check(!l_Twitch.ConnectedForTests && l_TwitchSystem.Count == 2, "Twitch off again: no connection, no error");
+
+            var l_Restarts = l_Twitch.StopCountForTests;
+            l_Service.WebPageOnPost(SettingsPost(p_Server, p_Fluxer: false, p_Twitch: false));
+            Check(l_Twitch.StopCountForTests == l_Restarts, "saving without changing the Twitch box doesn't restart Twitch");
+        }
+
+        private static Dictionary<string, string> SettingsPost(FakeFluxer p_Server, bool p_Fluxer, bool p_Twitch)
+        {
+            var l_Post = new Dictionary<string, string>
+            {
+                ["fluxer_token"]    = Uri.EscapeDataString(TOKEN),
+                ["fluxer_channels"] = "song-requests",
+                ["fluxer_cansend"]  = "on",
+                ["fluxer_apibase"]  = Uri.EscapeDataString(ApiUrl(p_Server))
+            };
+
+            /// Like a browser: unticked boxes are left out
+            if (p_Fluxer) l_Post["fluxer_enabled"] = "on";
+            if (p_Twitch) l_Post["fluxer_twitch"]  = "on";
+
+            return l_Post;
         }
 
         ////////////////////////////////////////////////////////////////////////////

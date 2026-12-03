@@ -17,6 +17,8 @@ namespace FluxerSongRequests.Web
         internal static string HTMLForm(FluxerConfig p_Config)
         {
             return FORM
+                .Replace("{FLUXER_ENABLED}",        p_Config.FluxerEnabled ? "checked" : "")
+                .Replace("{FLUXER_TWITCH}",         p_Config.TwitchEnabled ? "checked" : "")
                 .Replace("{FLUXER_TOKEN}",          Html(p_Config.BotToken))
                 .Replace("{FLUXER_CHANNELS}",       Html(string.Join(", ", p_Config.Channels)))
                 .Replace("{FLUXER_CANSEND}",        p_Config.CanSendMessages ? "checked" : "")
@@ -33,10 +35,14 @@ namespace FluxerSongRequests.Web
             if (!p_PostData.ContainsKey("fluxer_token"))
                 return;
 
-            var l_OldToken  = p_Config.BotToken;
-            var l_OldApi    = p_Config.NormalizedApiBaseUrl;
+            var l_OldToken      = p_Config.BotToken;
+            var l_OldApi        = p_Config.NormalizedApiBaseUrl;
+            var l_OldEnabled    = p_Config.FluxerEnabled;
+            var l_OldTwitch     = p_Config.TwitchEnabled;
 
             /// Unchecked checkboxes are not posted at all
+            p_Config.FluxerEnabled      = false;
+            p_Config.TwitchEnabled      = false;
             p_Config.CanSendMessages    = false;
             p_Config.StripReplyPrefix   = false;
 
@@ -45,6 +51,8 @@ namespace FluxerSongRequests.Web
                 var l_Value = Decode(l_Pair.Value);
                 switch (l_Pair.Key)
                 {
+                    case "fluxer_enabled":      p_Config.FluxerEnabled      = IsChecked(l_Value);   break;
+                    case "fluxer_twitch":       p_Config.TwitchEnabled      = IsChecked(l_Value);   break;
                     case "fluxer_token":        p_Config.BotToken           = new string(l_Value.Where(c => !char.IsControl(c) && !char.IsWhiteSpace(c)).ToArray()); break;
                     case "fluxer_channels":     p_Config.Channels           = SplitList(l_Value);   break;
                     case "fluxer_broadcasters": p_Config.BroadcasterUserIds = SplitList(l_Value);   break;
@@ -60,9 +68,12 @@ namespace FluxerSongRequests.Web
 
             p_Config.Save();
 
-            var l_CredentialsChanged = l_OldToken != p_Config.BotToken || l_OldApi != p_Config.NormalizedApiBaseUrl;
-            Log.Info("Settings saved" + (l_CredentialsChanged ? ", reconnecting" : ""));
-            p_Service.OnSettingsChanged(l_CredentialsChanged);
+            var l_Reconnect = l_OldToken != p_Config.BotToken || l_OldApi != p_Config.NormalizedApiBaseUrl || l_OldEnabled != p_Config.FluxerEnabled;
+            Log.Info("Settings saved" + (l_Reconnect ? (p_Config.FluxerEnabled ? ", reconnecting" : ", disconnecting") : ""));
+            p_Service.OnSettingsChanged(l_Reconnect);
+
+            if (l_OldTwitch != p_Config.TwitchEnabled)
+                TwitchSwitch.ApplyNow();
         }
 
         ////////////////////////////////////////////////////////////////////////////
@@ -93,6 +104,17 @@ namespace FluxerSongRequests.Web
         private const string FORM = @"<div class=""col-lg-4 card text-center md mx-auto"">
     <h5 class=""card-header"" style=""background-color: #4b55f2; color: white;"">Fluxer Settings</h5>
     <div class=""card-body"">
+        <h5 class=""card-title"">Chat platforms</h5>
+        <p><em>Untick what you don't use: it won't connect or post anything in your in-game chat, like token warnings.</em></p>
+        <div class=""form-check text-start"">
+            <input class=""form-check-input"" type=""checkbox"" name=""fluxer_enabled"" id=""fluxer_enabled"" {FLUXER_ENABLED}>
+            <label class=""form-check-label"" for=""fluxer_enabled"">Fluxer</label>
+        </div>
+        <div class=""form-check text-start mb-4"">
+            <input class=""form-check-input"" type=""checkbox"" name=""fluxer_twitch"" id=""fluxer_twitch"" {FLUXER_TWITCH}>
+            <label class=""form-check-label"" for=""fluxer_twitch"">Twitch (BeatSaberPlus' own Twitch chat)</label>
+        </div>
+
         <h5 class=""card-title"">Bot token</h5>
         <p><em>Fluxer: User Settings &rarr; Applications &rarr; create an application (e.g. &quot;Song Requests&quot;), then copy its bot token</em></p>
         <div class=""input-group mb-3"">

@@ -15,6 +15,10 @@ namespace FluxerSongRequests
         /// <summary>Default public API of the official Fluxer instance</summary>
         internal const string DEFAULT_API_BASE_URL = "https://api.fluxer.app";
 
+        /// <summary>Connect to Fluxer. Off: nothing connects and nothing shows in the in-game chat.</summary>
+        [JsonProperty] public bool          FluxerEnabled       = true;
+        /// <summary>BeatSaberPlus' built-in Twitch chat. Off: Twitch never connects or posts (no token warnings).</summary>
+        [JsonProperty] public bool          TwitchEnabled       = true;
         [JsonProperty] public string        BotToken            = "";
         /// <summary>Channel IDs or names (with or without #) to read requests from. Empty = every text channel the bot can see.</summary>
         [JsonProperty] public List<string>  Channels            = new List<string>();
