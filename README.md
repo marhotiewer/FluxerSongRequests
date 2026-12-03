@@ -48,6 +48,11 @@ The zip installs every BS+ module into `Beat Saber\Plugins`. You only need these
 
 Start the game once and enable the **Chat Request** module in **BeatSaber+ → Settings**. BS+ modules start disabled.
 
+Then open the Chat Request queue in-game and press **Disable safe mode** (left side). BS+ starts in safe mode, which hides
+song names in its replies (`(bsr ff) ff / ff added to queue`) and turns off searching. With your friends in your own
+server you don't need it: replies then read `(bsr ff) Song name / Mapper 83% requested by @friend added to queue`,
+where 83% is the map's BeatSaver rating.
+
 ### 2. Create the Fluxer bot
 
 1. In Fluxer: **User Settings → Applications → New application**. Call it **Song Requests**, because the bot's username comes
@@ -99,7 +104,7 @@ In the request channel:
 | Command | Does |
 | --- | --- |
 | `!bsr 25f` | Request the map with [BeatSaver](https://beatsaver.com) key `25f` |
-| `!bsr camellia ghost` | Search BeatSaver; the bot lists matches with their keys |
+| `!bsr camellia ghost` | Search BeatSaver; the bot lists matches with their keys (only with safe mode off) |
 | `!queue` | Show the queue |
 | `!link` | Link the map being played |
 
@@ -136,6 +141,7 @@ Look in `Beat Saber\Logs\_latest.log` for lines starting with `[Fluxer]`.
 | 404 page when adding the bot | The API URL points at the web app. Use `https://your-domain/api` |
 | "Fluxer refused the bot token" | The token is wrong or was reset in Fluxer. Paste the current one and save |
 | "The Fluxer bot can't post in #…" | Give the bot *Send Messages* in that channel |
+| Replies show the code instead of the song name (`ff / ff`), or search says it's disabled | BS+ safe mode is on: press **Disable safe mode** in the in-game Chat Request queue |
 | Connected, but `!bsr` does nothing | Check the channel name, that the bot can see the channel, that the Chat Request module is enabled, and that the queue is open |
 | `build.bat`: "ChatPlexSDK_BS could not be resolved" | BeatSaberPlus isn't installed in the game folder `build.bat` found. Pass the right folder as an argument |
 
