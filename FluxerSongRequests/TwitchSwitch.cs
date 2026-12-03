@@ -1,3 +1,5 @@
+using CP_SDK.Chat;
+using CP_SDK.Chat.Interfaces;
 using CP_SDK.Chat.Services.Twitch;
 using System;
 using System.Linq;
@@ -12,8 +14,14 @@ namespace FluxerSongRequests
     /// the in-game chat shows "Your Twitch token is invalid/expired" at every start. In ChatPlexSDK (same code
     /// in BS+ 6.3.3 to 6.4.5) Twitch connects, and posts that error, only from the result of that token check:
     /// TwitchService.HelixAPI_OnTokenValidate, subscribed to the public TwitchHelix.OnTokenValidate event.
-    /// Turning Twitch off unsubscribes that one handler. Twitch stays registered, so BS+ modules that look it up
-    /// keep working, but it never connects and never posts. Turning it back on subscribes it again.
+    /// Twitch also posts "No channel configured" on every save of the settings page when no Twitch channel is set,
+    /// connected or not.
+    ///
+    /// Turning Twitch off therefore:
+    ///  - unsubscribes that token check handler, so Twitch never connects;
+    ///  - takes Twitch's system message subscribers (the chat multiplexer) out of its public
+    ///    m_OnSystemMessageCallbacks table, so nothing Twitch says reaches the in-game chat.
+    /// Twitch stays registered, so BS+ modules that look it up keep working. Turning it back on restores both.
     /// </summary>
     internal static class TwitchSwitch
     {
@@ -21,6 +29,7 @@ namespace FluxerSongRequests
 
         private static readonly object  s_Lock      = new object();
         private static bool             s_TurnedOff = false;
+        private static Action<IChatService, string> s_MutedSystemMessageCallbacks = null;
 
         ////////////////////////////////////////////////////////////////////////////
         ////////////////////////////////////////////////////////////////////////////
@@ -42,7 +51,10 @@ namespace FluxerSongRequests
         internal static void ResetForTests()
         {
             lock (s_Lock)
-                s_TurnedOff = false;
+            {
+                s_TurnedOff                     = false;
+                s_MutedSystemMessageCallbacks   = null;
+            }
         }
 
         ////////////////////////////////////////////////////////////////////////////
@@ -65,9 +77,20 @@ namespace FluxerSongRequests
                 }
 
                 if (l_TurnOff)
+                {
                     l_Twitch.HelixAPI.OnTokenValidate -= l_Handler;
+
+                    if (l_Twitch.m_OnSystemMessageCallbacks.TryRemove(l_Twitch, out var l_Callbacks))
+                        s_MutedSystemMessageCallbacks = l_Callbacks;
+                }
                 else
+                {
                     l_Twitch.HelixAPI.OnTokenValidate += l_Handler;
+
+                    if (s_MutedSystemMessageCallbacks != null)
+                        l_Twitch.m_OnSystemMessageCallbacks.AddAction(l_Twitch, s_MutedSystemMessageCallbacks);
+                    s_MutedSystemMessageCallbacks = null;
+                }
 
                 s_TurnedOff = l_TurnOff;
                 Log.Info(l_TurnOff ? "Twitch is turned off: it won't connect or post in chat" : "Twitch is turned on");

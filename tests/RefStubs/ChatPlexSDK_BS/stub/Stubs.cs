@@ -110,12 +110,15 @@ namespace CP_SDK.Chat.Services.Twitch
                 m_OnSystemMessageCallbacks?.InvokeAll(this, "<color=red><b>Your Twitch token is invalid/expired</b>, please update it to make the chat work!");
         }
 
+        /// Like the real WebPageOnPost -> OnCredentialsUpdated with no Twitch channel set: posts even when not connected
+        public void WebPageOnPost(Dictionary<string, string> p_PostData)
+            => m_OnSystemMessageCallbacks?.InvokeAll(this, "<b><color=red>No channel configured, messages won't be displayed</color></b>");
+
         public void RecacheEmotes() { }
         public string WebPageHTMLForm() => string.Empty;
         public string WebPageHTML() => string.Empty;
         public string WebPageJS() => string.Empty;
         public string WebPageJSValidate() => string.Empty;
-        public void WebPageOnPost(Dictionary<string, string> p_PostData) { }
         public void SendTextMessage(IChatChannel p_Channel, string p_Message) { }
         public bool IsConnectedAndLive() => false;
         public string PrimaryChannelName() => string.Empty;

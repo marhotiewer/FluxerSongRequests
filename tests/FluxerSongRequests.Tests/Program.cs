@@ -385,6 +385,8 @@ namespace FluxerSongRequests.Tests
             l_Twitch.HelixAPI.RaiseTokenValidateForTests(true);
             Check(!l_Twitch.ConnectedForTests, "Twitch off: Twitch doesn't connect, even with a valid token");
             Check(l_Twitch.StopCountForTests == 0 && l_Twitch.StartCountForTests == 1, "at game start Twitch isn't restarted");
+            l_Twitch.WebPageOnPost(new Dictionary<string, string>());
+            Check(l_TwitchSystem.Count == 1, "Twitch off: no 'No channel configured' when the settings page is saved");
             l_Service.Stop();
 
             Section("Turn Twitch on and off from the settings page");
@@ -396,13 +398,16 @@ namespace FluxerSongRequests.Tests
             Check(l_Twitch.ConnectedForTests, "Twitch on: connects with a valid token");
             l_Twitch.HelixAPI.RaiseTokenValidateForTests(false);
             Check(l_TwitchSystem.Count == 2, "Twitch on: invalid token error shows again");
+            l_Twitch.WebPageOnPost(new Dictionary<string, string>());
+            Check(l_TwitchSystem.Count == 3, "Twitch on: its other messages show again too");
 
             l_Service.WebPageOnPost(SettingsPost(p_Server, p_Fluxer: false, p_Twitch: false));
             Check(!FluxerConfig.Instance.TwitchEnabled && JObject.Parse(File.ReadAllText(FluxerConfig.FilePath)).Value<bool>("TwitchEnabled") == false, "unticked Twitch box saved to disk as off");
             Check(l_Twitch.StopCountForTests == 2 && !l_Twitch.ConnectedForTests, "turning Twitch off disconnects it right away");
             l_Twitch.HelixAPI.RaiseTokenValidateForTests(true);
             l_Twitch.HelixAPI.RaiseTokenValidateForTests(false);
-            Check(!l_Twitch.ConnectedForTests && l_TwitchSystem.Count == 2, "Twitch off again: no connection, no error");
+            l_Twitch.WebPageOnPost(new Dictionary<string, string>());
+            Check(!l_Twitch.ConnectedForTests && l_TwitchSystem.Count == 3, "Twitch off again: no connection, no messages");
 
             var l_Restarts = l_Twitch.StopCountForTests;
             l_Service.WebPageOnPost(SettingsPost(p_Server, p_Fluxer: false, p_Twitch: false));
