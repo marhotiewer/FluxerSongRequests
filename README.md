@@ -85,13 +85,13 @@ Run `build.bat` again whenever you update this mod.
 1. Start Beat Saber and go to **BeatSaber+ → Settings → Chat Request**. Press the web configuration button: your browser
    opens `http://localhost:8339`.
 2. Fill in the **Fluxer Settings** card:
-   - **Chat platforms**: tick **Fluxer**. Both Fluxer and Twitch start off; tick **Twitch** too only if you also stream
-     to Twitch.
    - **Bot token**: paste the token from step 2.
    - **Request channels**: e.g. `song-requests`. Separate several channels with commas; names or IDs both work. Leave it
      empty to listen in every channel the bot can see.
    - **Self-hosted Fluxer only**: tick *Show advanced settings* and set **API URL** to your instance's API, normally
      `https://your-domain/api`. If unsure, open `https://your-domain/.well-known/fluxer` and use `endpoints.api_public`.
+   - At the bottom, in **Chat Platforms**, tick **Fluxer**. Both Fluxer and Twitch start off: tick **Twitch** too
+     only if you also stream to Twitch.
 3. Press **Save**.
 4. Press **Add the bot to your server**, pick your server and authorize it. You need *Manage Server* there.
    The bot asks for *View Channels* and *Send Messages*.
@@ -100,8 +100,8 @@ Run `build.bat` again whenever you update this mod.
 ### Twitch and Fluxer on/off
 
 BeatSaberPlus normally always starts its Twitch chat, so without a Twitch token your in-game chat says *"Your Twitch
-token is invalid/expired"* every time. With this mod, Twitch stays off until you tick **Twitch** under *Chat platforms*
-at the top of the Fluxer Settings card: it never connects and never posts in your chat. **Fluxer** has the same switch.
+token is invalid/expired"* every time. With this mod, Twitch stays off until you tick **Twitch** in the **Chat Platforms** card
+at the bottom of the settings page: it never connects and never posts in your chat. **Fluxer** has the same switch.
 Changes apply as soon as you press **Save**.
 
 ---
@@ -147,8 +147,8 @@ Look in `Beat Saber\Logs\_latest.log` for lines starting with `[Fluxer]`.
 
 | Problem | Fix |
 | --- | --- |
-| "Your Twitch token is invalid/expired" in the in-game chat | **Twitch** is ticked under *Chat platforms* on the Fluxer Settings card. Untick it if you don't use Twitch |
-| Nothing connects to Fluxer | Tick **Fluxer** under *Chat platforms* and press **Save** |
+| "Your Twitch token is invalid/expired" in the in-game chat | **Twitch** is ticked in the *Chat Platforms* card. Untick it if you don't use Twitch |
+| Nothing connects to Fluxer | Tick **Fluxer** in the *Chat Platforms* card and press **Save** |
 | No *Fluxer Settings* card on the settings page | The mod didn't load. Check `FluxerSongRequests.dll` and `ChatPlexSDK_BS.dll` are in `Plugins` and read the log |
 | "Authorization failed: Unknown application" when adding the bot | The invite went to the wrong Fluxer instance. Set the **API URL** (self-hosted) and save first |
 | 404 page when adding the bot | The API URL points at the web app. Use `https://your-domain/api` |
@@ -168,7 +168,7 @@ FluxerSongRequests/          the mod (C#, .NET Framework 4.8, BSIPA plugin)
   FluxerService.cs           BS+ IChatService: server/channel/role cache, Fluxer message -> BS+ chat message, replies
   Gateway/FluxerGateway.cs   Fluxer gateway v1: hello, identify, heartbeats, resume, reconnect with backoff
   Gateway/FluxerRest.cs      GET /v1/gateway/bot, POST /v1/channels/{id}/messages (in order, retries 429)
-  Web/FluxerWebPage.cs       the Fluxer card on BS+'s chat settings page
+  Web/FluxerWebPage.cs       the Fluxer Settings and Chat Platforms cards on BS+'s chat settings page
   TwitchSwitch.cs            optional off switch for BS+'s built-in Twitch chat
   FluxerConfig.cs            settings file
   manifest.json              BSIPA manifest

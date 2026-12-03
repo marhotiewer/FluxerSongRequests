@@ -6,7 +6,8 @@ using System.Net;
 namespace FluxerSongRequests.Web
 {
     /// <summary>
-    /// The "Fluxer Settings" card on BeatSaberPlus' chat settings page (http://localhost:8339 by default).
+    /// The "Fluxer Settings" and "Chat Platforms" cards on BeatSaberPlus' chat settings page (http://localhost:8339 by default).
+    /// Services' cards are listed in order and Fluxer comes last, so Chat Platforms sits at the bottom, above Global Settings.
     /// The page posts every field of every service to WebPageOnPost; ours are prefixed with fluxer_.
     /// </summary>
     internal static class FluxerWebPage
@@ -104,17 +105,6 @@ namespace FluxerSongRequests.Web
         private const string FORM = @"<div class=""col-lg-4 card text-center md mx-auto"">
     <h5 class=""card-header"" style=""background-color: #4b55f2; color: white;"">Fluxer Settings</h5>
     <div class=""card-body"">
-        <h5 class=""card-title"">Chat platforms</h5>
-        <p><em>Tick what you use. Anything unticked never connects or posts in your in-game chat, so no Twitch token warnings.</em></p>
-        <div class=""form-check text-start"">
-            <input class=""form-check-input"" type=""checkbox"" name=""fluxer_enabled"" id=""fluxer_enabled"" {FLUXER_ENABLED}>
-            <label class=""form-check-label"" for=""fluxer_enabled"">Fluxer</label>
-        </div>
-        <div class=""form-check text-start mb-4"">
-            <input class=""form-check-input"" type=""checkbox"" name=""fluxer_twitch"" id=""fluxer_twitch"" {FLUXER_TWITCH}>
-            <label class=""form-check-label"" for=""fluxer_twitch"">Twitch (BeatSaberPlus' own Twitch chat)</label>
-        </div>
-
         <h5 class=""card-title"">Bot token</h5>
         <p><em>Fluxer: User Settings &rarr; Applications &rarr; create an application (e.g. &quot;Song Requests&quot;), then copy its bot token</em></p>
         <div class=""input-group mb-3"">
@@ -154,6 +144,21 @@ namespace FluxerSongRequests.Web
             <h6 class=""card-title"">API URL</h6>
             <p><em>Only change this for a self-hosted Fluxer instance</em></p>
             <input type=""text"" id=""fluxer_apibase"" name=""fluxer_apibase"" value=""{FLUXER_APIBASE}"" class=""form-control"" placeholder=""https://api.fluxer.app"" oninput=""FluxerUpdateInvite()"">
+        </div>
+    </div>
+</div>
+<br/>
+<div class=""col-lg-4 card text-center md mx-auto"">
+    <h5 class=""card-header"">Chat Platforms</h5>
+    <div class=""card-body"">
+        <p><em>Platforms that are off don't connect or post in chat.</em></p>
+        <div class=""form-check form-check-inline"">
+            <input class=""form-check-input"" type=""checkbox"" name=""fluxer_enabled"" id=""fluxer_enabled"" {FLUXER_ENABLED}>
+            <label class=""form-check-label"" for=""fluxer_enabled"">Fluxer</label>
+        </div>
+        <div class=""form-check form-check-inline"">
+            <input class=""form-check-input"" type=""checkbox"" name=""fluxer_twitch"" id=""fluxer_twitch"" {FLUXER_TWITCH}>
+            <label class=""form-check-label"" for=""fluxer_twitch"">Twitch</label>
         </div>
     </div>
 </div>
