@@ -105,7 +105,7 @@ namespace FluxerSongRequests.Web
     <h5 class=""card-header"" style=""background-color: #4b55f2; color: white;"">Fluxer Settings</h5>
     <div class=""card-body"">
         <h5 class=""card-title"">Chat platforms</h5>
-        <p><em>Untick what you don't use: it won't connect or post anything in your in-game chat, like token warnings.</em></p>
+        <p><em>Tick what you use. Anything unticked never connects or posts in your in-game chat, so no Twitch token warnings.</em></p>
         <div class=""form-check text-start"">
             <input class=""form-check-input"" type=""checkbox"" name=""fluxer_enabled"" id=""fluxer_enabled"" {FLUXER_ENABLED}>
             <label class=""form-check-label"" for=""fluxer_enabled"">Fluxer</label>

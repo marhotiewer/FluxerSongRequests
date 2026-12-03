@@ -45,8 +45,13 @@ namespace FluxerSongRequests.Tests
             var l_Dir = Path.Combine(Path.GetTempPath(), "fluxersongrequests-test-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(l_Dir);
             FluxerConfig.FilePath = Path.Combine(l_Dir, "FluxerSongRequests.json");
+            var l_Defaults = new FluxerConfig();
+            Check(!l_Defaults.FluxerEnabled && !l_Defaults.TwitchEnabled, "Fluxer and Twitch are both off by default");
+
             File.WriteAllText(FluxerConfig.FilePath, new JObject
             {
+                ["FluxerEnabled"] = true,
+                ["TwitchEnabled"] = true,
                 ["BotToken"]    = TOKEN,
                 ["ApiBaseUrl"]  = l_Server.BaseUrl + "/v1/",
                 ["Channels"]    = new JArray("#Song-Requests")
