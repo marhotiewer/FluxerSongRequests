@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <!-- Reference stand-in for BSIPA, for compiling FluxerSongRequests without the game. Never ship this. -->
+    <PropertyGroup>
+        <TargetFramework>netstandard2.0</TargetFramework>
+        <LangVersion>9.0</LangVersion>
+        <AssemblyName>IPA.Loader</AssemblyName>
+    </PropertyGroup>
+</Project>

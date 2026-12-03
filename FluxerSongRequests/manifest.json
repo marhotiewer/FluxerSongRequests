@@ -1,0 +1,16 @@
+{
+  "$schema": "https://raw.githubusercontent.com/bsmg/BSIPA-MetadataFileSchema/master/Schema.json",
+  "id": "FluxerSongRequests",
+  "name": "Fluxer Song Requests for BeatSaberPlus",
+  "author": "marhotiewer",
+  "version": "1.0.0",
+  "description": "Lets your friends request songs from your Fluxer server: !bsr in a Fluxer channel goes straight into the BeatSaberPlus request queue.",
+  "gameVersion": "1.40.8",
+  "dependsOn": {
+    "BSIPA": "^4.3.0",
+    "ChatPlexSDK_BS": "^6.3.0"
+  },
+  "loadAfter": [
+    "ChatPlexSDK_BS"
+  ]
+}

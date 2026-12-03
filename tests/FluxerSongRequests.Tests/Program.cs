@@ -1,0 +1,429 @@
+using CP_SDK.Chat.Interfaces;
+using FluxerSongRequests.Models;
+using Newtonsoft.Json.Linq;
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace FluxerSongRequests.Tests
+{
+    internal static class Program
+    {
+        private const string TOKEN      = "1189375284394692608.s3cr3t-token";
+        private const string TOKEN_2    = "1189375284394692608.n3w-token";
+        private const string GUILD      = "700";
+        private const string OWNER      = "100";
+        private const string BOT_ID     = "900";
+        private const string CH_GENERAL = "10";
+        private const string CH_REQUEST = "11";
+        private const string ROLE_MOD   = "50";
+        private const string ROLE_COLOR = "51";
+
+        private static int s_Failures = 0;
+        private static int s_Checks   = 0;
+
+        private static readonly ConcurrentQueue<IChatMessage>   s_Messages      = new ConcurrentQueue<IChatMessage>();
+        private static readonly ConcurrentQueue<string>         s_System        = new ConcurrentQueue<string>();
+        private static readonly ConcurrentQueue<string>         s_Joined        = new ConcurrentQueue<string>();
+        private static readonly ConcurrentQueue<string>         s_Left          = new ConcurrentQueue<string>();
+        private static int s_Logins;
+
+        private static async Task<int> Main()
+        {
+            Log.InfoSink    = x => Console.WriteLine("    [info] " + x);
+            Log.WarningSink = x => Console.WriteLine("    [warn] " + x);
+            Log.ErrorSink   = x => Console.WriteLine("    [error] " + x);
+
+            await using var l_Server = new FakeFluxer();
+            await l_Server.StartAsync();
+            Console.WriteLine("Fake Fluxer at " + l_Server.BaseUrl);
+
+            var l_Dir = Path.Combine(Path.GetTempPath(), "fluxersongrequests-test-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(l_Dir);
+            FluxerConfig.FilePath = Path.Combine(l_Dir, "FluxerSongRequests.json");
+            File.WriteAllText(FluxerConfig.FilePath, new JObject
+            {
+                ["BotToken"]    = TOKEN,
+                ["ApiBaseUrl"]  = l_Server.BaseUrl + "/v1/",
+                ["Channels"]    = new JArray("#Song-Requests")
+            }.ToString());
+            FluxerConfig.ResetForTests();
+
+            try
+            {
+                await Run(l_Server);
+            }
+            catch (Exception l_Exception)
+            {
+                Fail("Unexpected exception: " + l_Exception);
+            }
+
+            Console.WriteLine();
+            Console.WriteLine(s_Failures == 0 ? $"ALL {s_Checks} CHECKS PASSED" : $"{s_Failures} OF {s_Checks} CHECKS FAILED");
+            return s_Failures == 0 ? 0 : 1;
+        }
+
+        private static async Task Run(FakeFluxer p_Server)
+        {
+            /// --- Registration, as Plugin does it ---
+            var l_Service = new FluxerService();
+            CP_SDK.Chat.Service.RegisterExternalService(l_Service);
+            Check(CP_SDK.Chat.Service.RegisteredForTests.Contains(l_Service), "service is registered with ChatPlexSDK");
+            Check(l_Service.DisplayName == "Fluxer", "display name is Fluxer");
+
+            l_Service.OnTextMessageReceived += (s, m) => s_Messages.Enqueue(m);
+            l_Service.OnSystemMessage       += (s, m) => s_System.Enqueue(m);
+            l_Service.OnJoinChannel         += (s, c) => s_Joined.Enqueue(c.Name);
+            l_Service.OnLeaveChannel        += (s, c) => s_Left.Enqueue(c.Name);
+            l_Service.OnLogin               += (s) => Interlocked.Increment(ref s_Logins);
+            l_Service.Gateway.InvalidSessionDelayMinMs = 50;
+            l_Service.Gateway.InvalidSessionDelayMaxMs = 100;
+            l_Service.Gateway.InitialReconnectDelayMs  = 100;
+
+            Section("Connect and identify");
+            l_Service.Start();
+            var l_Conn = await NextConnection(p_Server);
+            Check(p_Server.LastGatewayBotAuthorization == "Bot " + TOKEN, "GET /v1/gateway/bot uses 'Bot <token>' (api URL with /v1/ suffix normalized)");
+            Check(p_Server.LastGatewayQuery == "?v=1&encoding=json", $"gateway query is ?v=1&encoding=json (got {p_Server.LastGatewayQuery})");
+
+            await l_Conn.SendAsync(Hello(400));
+            var l_Identify = await l_Conn.NextAsync();
+            Check(l_Identify.Value<int>("op") == 2, "client sends Identify after Hello");
+            Check(l_Identify["d"].Value<string>("token") == TOKEN, "Identify carries the raw token, no prefix");
+            Check(l_Identify["d"]["properties"]?.Value<string>("os") != null && l_Identify["d"]["properties"]?.Value<string>("browser") != null, "Identify has properties");
+
+            await l_Conn.DispatchAsync("READY", 1, new JObject
+            {
+                ["session_id"]  = "sess-1",
+                ["user"]        = new JObject { ["id"] = BOT_ID, ["username"] = "requestbot", ["bot"] = true },
+                ["guilds"]      = new JArray(new JObject { ["id"] = GUILD, ["unavailable"] = true })
+            });
+            await l_Conn.DispatchAsync("GUILD_CREATE", 2, GuildCreate());
+            await WaitUntil(() => s_Joined.Count >= 1);
+            Check(s_Logins == 1, "OnLogin fired once");
+            Check(s_System.Any(x => x.Contains("requestbot")), "system message names the bot");
+            Check(s_Joined.SequenceEqual(new[] { "#song-requests" }), $"joins only the configured channel, matched by name case-insensitively (joined: {string.Join(",", s_Joined)})");
+            Check(l_Service.Channels.Count == 1 && l_Service.Channels[0].Item1 == l_Service, "Channels lists (service, channel)");
+            Check(l_Service.PrimaryChannelName() == "#song-requests", "PrimaryChannelName");
+
+            Section("Heartbeats");
+            await WaitUntil(() => l_Conn.HeartbeatCount >= 2, 3000);
+            Check(l_Conn.HeartbeatCount >= 2, $"client heartbeats on the Hello interval ({l_Conn.HeartbeatCount} beats)");
+
+            Section("Messages");
+            int l_Seq = 3;
+            await l_Conn.DispatchAsync("MESSAGE_CREATE", l_Seq++, Message("m1", CH_GENERAL, "300", "bob", "!bsr 1a2b"));
+            await l_Conn.DispatchAsync("MESSAGE_CREATE", l_Seq++, Message("m2", CH_REQUEST, BOT_ID, "requestbot", "!bsr self", p_Bot: true));
+            await l_Conn.DispatchAsync("MESSAGE_CREATE", l_Seq++, Message("m3", CH_REQUEST, "301", "otherbot", "!bsr fromabot", p_Bot: true));
+            var l_WebhookMessage = Message("m4", CH_REQUEST, "302", "hook", "!bsr webhook");
+            l_WebhookMessage["webhook_id"] = "4444";
+            await l_Conn.DispatchAsync("MESSAGE_CREATE", l_Seq++, l_WebhookMessage);
+            var l_Dm = Message("m5", "99", "300", "bob", "!bsr dm");
+            l_Dm.Remove("guild_id"); l_Dm.Remove("member");
+            await l_Conn.DispatchAsync("MESSAGE_CREATE", l_Seq++, l_Dm);
+
+            var l_Request = Message("m6", CH_REQUEST, "200", "alex_vr", "!bsr 25f <:pog:777> <@900> in <#10> hi <@&50>", p_Nick: "Alex <b>VR</b>", p_Roles: new[] { ROLE_MOD, ROLE_COLOR });
+            l_Request["mentions"] = new JArray(new JObject { ["id"] = BOT_ID, ["username"] = "requestbot", ["bot"] = true });
+            await l_Conn.DispatchAsync("MESSAGE_CREATE", l_Seq++, l_Request);
+            await WaitUntil(() => s_Messages.Count >= 1);
+            await Task.Delay(200);
+
+            Check(s_Messages.Count == 1, $"only the request in the watched channel from a person gets through (got {s_Messages.Count}: {string.Join(" | ", s_Messages.Select(x => x.Message))})");
+            var l_Msg = s_Messages.FirstOrDefault();
+            if (l_Msg != null)
+            {
+                Check(l_Msg.Message == "!bsr 25f :pog: @requestbot in #general hi @Moderators", $"content cleaned (got '{l_Msg.Message}')");
+                Check(l_Msg.Message.StartsWith("!bsr 25f"), "ChatRequest sees '!bsr 25f' at the start");
+                Check(l_Msg.Id == "m6", "message ID kept");
+                Check(l_Msg.IsPing, "mentioning the bot sets IsPing");
+                Check(l_Msg.Channel is FluxerChannel c && c.Id == CH_REQUEST && !l_Msg.Channel.IsTemp, "channel is the Fluxer request channel");
+                Check(l_Msg.Sender.Id == "200" && l_Msg.Sender.UserName == "alex_vr", "sender ID and username");
+                Check(l_Msg.Sender.DisplayName == "Alex <b>VR</b>", "display name is the server nickname");
+                Check(l_Msg.Sender.PaintedName == "Alex <​b​>VR<​/b​>", "painted name cannot inject rich text");
+                Check(l_Msg.Sender.IsModerator && !l_Msg.Sender.IsBroadcaster, "MANAGE_MESSAGES role makes a moderator, not the streamer");
+                Check(l_Msg.Sender.Color == "#3498DB", $"name color from the highest colored role (got {l_Msg.Sender.Color})");
+                Check(l_Msg.Emotes != null && l_Msg.Sender.Badges != null, "emote and badge arrays are never null");
+            }
+
+            s_Messages.Clear();
+            await l_Conn.DispatchAsync("MESSAGE_CREATE", l_Seq++, Message("m7", CH_REQUEST, OWNER, "streamer", "!queue"));
+            await l_Conn.DispatchAsync("MESSAGE_CREATE", l_Seq++, Message("m8", CH_REQUEST, "303", "viewer", "!bsr abc"));
+            await WaitUntil(() => s_Messages.Count >= 2);
+            var l_Owner  = s_Messages.FirstOrDefault(x => x.Id == "m7");
+            var l_Viewer = s_Messages.FirstOrDefault(x => x.Id == "m8");
+            Check(l_Owner != null && l_Owner.Sender.IsBroadcaster && l_Owner.Sender.IsModerator, "server owner is the broadcaster");
+            Check(l_Viewer != null && !l_Viewer.Sender.IsBroadcaster && !l_Viewer.Sender.IsModerator, "plain member is a viewer");
+            Check(l_Viewer != null && l_Viewer.Sender.Color == "#8C8CFF" && l_Viewer.Sender.DisplayName == "viewer", "viewer gets default color, falls back to username");
+
+            Section("Replies (HTTP), prefix stripping, mentions disabled, 429 retry");
+            p_Server.NextPostResponses.Enqueue((429, "{\"code\":\"RATE_LIMITED\",\"message\":\"slow down\",\"retry_after\":0.3,\"global\":false}"));
+            l_Service.SendTextMessage(l_Msg.Channel, "! @Alex (25f) Song added to the queue! @everyone");
+            var l_Post1 = await NextPost(p_Server);
+            var l_Post2 = await NextPost(p_Server);
+            Check(l_Post1.ChannelId == CH_REQUEST && l_Post1.Authorization == "Bot " + TOKEN, "POST /v1/channels/{id}/messages with 'Bot <token>'");
+            Check(l_Post2.Body.Value<string>("content") == "@Alex (25f) Song added to the queue! @everyone", $"'! ' prefix stripped (got '{l_Post2.Body.Value<string>("content")}')");
+            Check(l_Post2.Body["allowed_mentions"]?["parse"] is JArray l_Parse && l_Parse.Count == 0, "allowed_mentions.parse is empty: replies never ping");
+            Check((l_Post2.At - l_Post1.At).TotalSeconds >= 0.28, $"429 retried after retry_after ({(l_Post2.At - l_Post1.At).TotalSeconds:0.00}s)");
+
+            l_Service.SendTextMessage(l_Msg.Channel, "first");
+            l_Service.SendTextMessage(l_Msg.Channel, "second");
+            l_Service.SendTextMessage(l_Msg.Channel, new string('x', 5000));
+            var l_Ordered = new[] { await NextPost(p_Server), await NextPost(p_Server), await NextPost(p_Server) };
+            Check(l_Ordered[0].Body.Value<string>("content") == "first" && l_Ordered[1].Body.Value<string>("content") == "second", "replies are sent in order");
+            Check(l_Ordered[2].Body.Value<string>("content").Length == 2000, "long replies are cut to 2000 characters");
+
+            p_Server.NextPostResponses.Enqueue((403, "{\"code\":\"MISSING_PERMISSIONS\",\"message\":\"Missing permissions\"}"));
+            p_Server.NextPostResponses.Enqueue((403, "{\"code\":\"MISSING_PERMISSIONS\",\"message\":\"Missing permissions\"}"));
+            l_Service.SendTextMessage(l_Msg.Channel, "denied 1");
+            l_Service.SendTextMessage(l_Msg.Channel, "denied 2");
+            await NextPost(p_Server); await NextPost(p_Server);
+            await WaitUntil(() => s_System.Any(x => x.Contains("Send Messages")));
+            Check(s_System.Count(x => x.Contains("Send Messages")) == 1, "a 403 tells the streamer once to grant Send Messages");
+
+            Section("Settings page");
+            var l_Html = l_Service.WebPageHTMLForm();
+            Check(l_Html.Contains("name=\"fluxer_token\"") && l_Html.Contains(TOKEN) && l_Html.Contains("value=\"#Song-Requests\""), "form shows saved token and channels");
+            Check(!l_Html.Contains("{FLUXER_"), "form has no unreplaced placeholders");
+            Check(l_Service.WebPageJS().Contains("oauth2/authorize") && l_Service.WebPageJS().Contains("scope=bot"), "JS builds the bot invite link");
+            Check(l_Service.WebPageJSValidate() == string.Empty, "no validation that would block saving");
+
+            /// Unrelated post (our card was not on the page): nothing changes
+            l_Service.WebPageOnPost(new Dictionary<string, string> { ["twitch_tokenchat"] = "oauth%3Aabc" });
+            Check(FluxerConfig.Instance.Channels.SequenceEqual(new[] { "#Song-Requests" }), "posts without fluxer_ fields are ignored");
+
+            /// Add #general, uncheck "strip prefix": no reconnect, #general is joined
+            var l_ConnectionsBefore = p_Server.GatewayBotCalls;
+            l_Service.WebPageOnPost(new Dictionary<string, string>
+            {
+                ["fluxer_token"]        = Uri.EscapeDataString(TOKEN),
+                ["fluxer_channels"]     = "%23Song-Requests%2C+general",
+                ["fluxer_cansend"]      = "on",
+                ["fluxer_broadcasters"] = "",
+                ["fluxer_apibase"]      = Uri.EscapeDataString(ApiUrl(p_Server)),
+                ["twitch_channel1"]     = "someone"
+            });
+            await WaitUntil(() => s_Joined.Contains("#general"));
+            Check(FluxerConfig.Instance.Channels.SequenceEqual(new[] { "#Song-Requests", "general" }), $"channel list parsed from the form (got {string.Join(",", FluxerConfig.Instance.Channels)})");
+            Check(!FluxerConfig.Instance.StripReplyPrefix && FluxerConfig.Instance.CanSendMessages, "unchecked box saved as false, checked as true");
+            Check(s_Joined.Contains("#general"), "newly listed channel joined without reconnecting");
+            Check(p_Server.GatewayBotCalls == l_ConnectionsBefore && !l_Conn.Closed, "no reconnect when only channels changed");
+            var l_Saved = JObject.Parse(File.ReadAllText(FluxerConfig.FilePath));
+            Check(l_Saved["Channels"].Count() == 2, "settings written to disk");
+
+            l_Service.SendTextMessage(l_Msg.Channel, "! kept prefix");
+            Check((await NextPost(p_Server)).Body.Value<string>("content") == "! kept prefix", "prefix kept when the option is off");
+
+            Section("Resume after a dropped connection");
+            await l_Conn.CloseAsync(4000, "Session unavailable");
+            l_Conn = await NextConnection(p_Server);
+            await l_Conn.SendAsync(Hello(400));
+            var l_Resume = await l_Conn.NextAsync();
+            Check(l_Resume.Value<int>("op") == 6, $"client sends Resume (op {l_Resume.Value<int>("op")})");
+            Check(l_Resume["d"]?.Value<string>("session_id") == "sess-1" && l_Resume["d"]?.Value<string>("token") == TOKEN, "Resume has session_id and token");
+            Check(l_Resume["d"]?.Value<long>("seq") == l_Seq - 1, $"Resume has the last sequence ({l_Resume["d"]?.Value<long>("seq")} vs {l_Seq - 1})");
+            await l_Conn.DispatchAsync("RESUMED", l_Seq - 1, new JObject());
+            s_Messages.Clear();
+            await l_Conn.DispatchAsync("MESSAGE_CREATE", l_Seq++, Message("m9", CH_REQUEST, "303", "viewer", "!bsr after-resume"));
+            await WaitUntil(() => s_Messages.Count >= 1);
+            Check(s_Messages.Any(x => x.Id == "m9"), "messages flow after resume, guild cache kept");
+
+            Section("Op 7 Reconnect");
+            await l_Conn.SendAsync(new JObject { ["op"] = 7 });
+            await l_Conn.WaitClosedAsync();
+            Check(l_Conn.ClientCloseStatus.HasValue && (int)l_Conn.ClientCloseStatus.Value != 1000 && (int)l_Conn.ClientCloseStatus.Value != 1001,
+                  $"client closes with a resumable code ({(int?)l_Conn.ClientCloseStatus})");
+            l_Conn = await NextConnection(p_Server);
+            await l_Conn.SendAsync(Hello(400));
+            l_Resume = await l_Conn.NextAsync();
+            Check(l_Resume.Value<int>("op") == 6, "Reconnect leads to Resume");
+
+            Section("Invalid session");
+            await l_Conn.SendAsync(new JObject { ["op"] = 9, ["d"] = false });
+            var l_Reidentify = await l_Conn.NextAsync();
+            Check(l_Reidentify.Value<int>("op") == 2, "Invalid Session leads to a fresh Identify on the same socket");
+            await l_Conn.DispatchAsync("READY", 1, new JObject
+            {
+                ["session_id"]  = "sess-2",
+                ["user"]        = new JObject { ["id"] = BOT_ID, ["username"] = "requestbot", ["bot"] = true },
+                ["guilds"]      = new JArray()
+            });
+            await l_Conn.DispatchAsync("GUILD_CREATE", 2, GuildCreate());
+            await WaitUntil(() => s_Logins >= 2);
+            Check(s_Logins == 2, "logged in again");
+
+            Section("Guild events");
+            await l_Conn.DispatchAsync("CHANNEL_UPDATE", 3, new JObject { ["id"] = CH_GENERAL, ["guild_id"] = GUILD, ["type"] = 0, ["name"] = "chat" });
+            await WaitUntil(() => s_Left.Contains("#general"));
+            Check(s_Left.Contains("#general"), "renamed channel no longer matching is left");
+            await l_Conn.DispatchAsync("GUILD_ROLE_UPDATE", 4, new JObject { ["guild_id"] = GUILD, ["role"] = Role(ROLE_MOD, "Moderators", "0", 0, 3) });
+            s_Messages.Clear();
+            await l_Conn.DispatchAsync("MESSAGE_CREATE", 5, Message("m10", CH_REQUEST, "200", "alex_vr", "!bsr x", p_Roles: new[] { ROLE_MOD }));
+            await WaitUntil(() => s_Messages.Count >= 1);
+            Check(s_Messages.FirstOrDefault()?.Sender.IsModerator == false, "role permission change is applied");
+
+            Section("Zombie connection (no heartbeat ACK)");
+            l_Conn.AutoAckHeartbeats = false;
+            var l_Zombie = l_Conn;
+            l_Conn = await NextConnection(p_Server, 5000);
+            Check(l_Zombie.HeartbeatCount >= 1, "client noticed the missing ACK and reconnected");
+            await l_Conn.SendAsync(Hello(400));
+            l_Resume = await l_Conn.NextAsync();
+            Check(l_Resume.Value<int>("op") == 6 && l_Resume["d"]?.Value<string>("session_id") == "sess-2", "and resumed the new session");
+            await l_Conn.DispatchAsync("RESUMED", 5, new JObject());
+
+            Section("New token from the settings page");
+            l_Service.WebPageOnPost(new Dictionary<string, string>
+            {
+                ["fluxer_token"]        = Uri.EscapeDataString("Bot" + TOKEN_2),
+                ["fluxer_channels"]     = "song-requests",
+                ["fluxer_cansend"]      = "on",
+                ["fluxer_stripprefix"]  = "on",
+                ["fluxer_apibase"]      = Uri.EscapeDataString(ApiUrl(p_Server))
+            });
+            Check(FluxerConfig.Instance.BotToken == TOKEN_2, "pasted 'Bot' prefix removed from the token");
+            await l_Conn.WaitClosedAsync();
+            Check(l_Conn.ClientCloseStatus == System.Net.WebSockets.WebSocketCloseStatus.NormalClosure, "old session closed normally");
+            l_Conn = await NextConnection(p_Server);
+            await l_Conn.SendAsync(Hello(400));
+            l_Identify = await l_Conn.NextAsync();
+            Check(l_Identify.Value<int>("op") == 2 && l_Identify["d"].Value<string>("token") == TOKEN_2, "reconnects and identifies with the new token");
+            Check(p_Server.LastGatewayBotAuthorization == "Bot " + TOKEN_2, "HTTP uses the new token");
+
+            Section("Rejected token");
+            var l_SystemBefore = s_System.Count;
+            await l_Conn.CloseAsync(4004, "Invalid token");
+            await WaitUntil(() => s_System.Count > l_SystemBefore);
+            Check(s_System.Any(x => x.Contains("refused the bot token")), "streamer is told the token was refused");
+            var l_Again = await TryNextConnection(p_Server, 2000);
+            Check(l_Again == null, "no reconnect loop after a rejected token");
+
+            Section("Stop");
+            l_Service.WebPageOnPost(new Dictionary<string, string>
+            {
+                ["fluxer_token"] = Uri.EscapeDataString(TOKEN), ["fluxer_channels"] = "song-requests", ["fluxer_apibase"] = Uri.EscapeDataString(ApiUrl(p_Server))
+            });
+            l_Conn = await NextConnection(p_Server);
+            await l_Conn.SendAsync(Hello(400));
+            await l_Conn.NextAsync();
+            await l_Conn.DispatchAsync("READY", 1, new JObject { ["session_id"] = "sess-3", ["user"] = new JObject { ["id"] = BOT_ID, ["username"] = "requestbot" } });
+            await l_Conn.DispatchAsync("GUILD_CREATE", 2, GuildCreate());
+            await WaitUntil(() => l_Service.Channels.Count == 1);
+            var l_LeftBefore = s_Left.Count;
+            l_Service.Stop();
+            await l_Conn.WaitClosedAsync();
+            Check(l_Conn.ClientCloseStatus == System.Net.WebSockets.WebSocketCloseStatus.NormalClosure, "Stop closes the gateway normally");
+            Check(s_Left.Count == l_LeftBefore + 1 && l_Service.Channels.Count == 0, "Stop leaves the channels");
+            Check(await TryNextConnection(p_Server, 1500) == null, "nothing reconnects after Stop");
+
+            Section("No token");
+            FluxerConfig.Instance.BotToken = "";
+            var l_Calls = p_Server.GatewayBotCalls;
+            l_Service.Start();
+            await Task.Delay(500);
+            Check(p_Server.GatewayBotCalls == l_Calls, "without a token the service stays idle");
+            l_Service.Stop();
+        }
+
+        ////////////////////////////////////////////////////////////////////////////
+        ////////////////////////////////////////////////////////////////////////////
+
+        private static string ApiUrl(FakeFluxer p_Server) => p_Server.BaseUrl;
+
+        private static JObject Hello(int p_Interval) => new JObject { ["op"] = 10, ["d"] = new JObject { ["heartbeat_interval"] = p_Interval } };
+
+        private static JObject Role(string p_Id, string p_Name, string p_Permissions, int p_Color, int p_Position)
+            => new JObject { ["id"] = p_Id, ["name"] = p_Name, ["permissions"] = p_Permissions, ["color"] = p_Color, ["position"] = p_Position, ["hoist"] = false };
+
+        private static JObject GuildCreate() => new JObject
+        {
+            ["id"]          = GUILD,
+            ["properties"]  = new JObject { ["id"] = GUILD, ["name"] = "Friends", ["owner_id"] = OWNER },
+            ["roles"]       = new JArray(
+                Role(GUILD,      "@everyone",  "3072",                     0,        0),
+                Role(ROLE_MOD,   "Moderators", (1UL << 13).ToString(),     0,        3),
+                Role(ROLE_COLOR, "Blue",       "0",                        0x3498DB, 2)),
+            ["channels"]    = new JArray(
+                new JObject { ["id"] = CH_GENERAL, ["guild_id"] = GUILD, ["type"] = 0, ["name"] = "general" },
+                new JObject { ["id"] = CH_REQUEST, ["guild_id"] = GUILD, ["type"] = 0, ["name"] = "song-requests" },
+                new JObject { ["id"] = "12",       ["guild_id"] = GUILD, ["type"] = 4, ["name"] = "song-requests-category" }),
+            ["members"]     = new JArray(),
+            ["member_count"] = 5
+        };
+
+        private static JObject Message(string p_Id, string p_Channel, string p_AuthorId, string p_Username, string p_Content,
+                                       bool p_Bot = false, string p_Nick = null, string[] p_Roles = null)
+        {
+            var l_Author = new JObject { ["id"] = p_AuthorId, ["username"] = p_Username, ["discriminator"] = "0001", ["global_name"] = null, ["flags"] = 0 };
+            if (p_Bot)
+                l_Author["bot"] = true;
+
+            return new JObject
+            {
+                ["id"]          = p_Id,
+                ["channel_id"]  = p_Channel,
+                ["guild_id"]    = GUILD,
+                ["channel_type"] = 0,
+                ["author"]      = l_Author,
+                ["member"]      = new JObject { ["nick"] = p_Nick, ["roles"] = new JArray(p_Roles ?? new string[0]), ["joined_at"] = "2026-01-01T00:00:00Z" },
+                ["type"]        = 0,
+                ["flags"]       = 0,
+                ["content"]     = p_Content,
+                ["timestamp"]   = "2026-12-03T10:00:00Z",
+                ["mentions"]    = new JArray(),
+                ["mention_roles"] = new JArray(),
+                ["mention_everyone"] = false,
+                ["attachments"] = new JArray(),
+                ["embeds"]      = new JArray()
+            };
+        }
+
+        private static async Task<GatewayConnection> NextConnection(FakeFluxer p_Server, int p_TimeoutMs = 5000)
+        {
+            var l_Connection = await TryNextConnection(p_Server, p_TimeoutMs);
+            if (l_Connection == null)
+                throw new TimeoutException("client did not connect to the gateway");
+            return l_Connection;
+        }
+
+        private static async Task<GatewayConnection> TryNextConnection(FakeFluxer p_Server, int p_TimeoutMs)
+        {
+            using var l_CTS = new CancellationTokenSource(p_TimeoutMs);
+            try { return await p_Server.Connections.Reader.ReadAsync(l_CTS.Token); }
+            catch (OperationCanceledException) { return null; }
+        }
+
+        private static async Task<FakeFluxer.Post> NextPost(FakeFluxer p_Server)
+        {
+            using var l_CTS = new CancellationTokenSource(5000);
+            return await p_Server.Posts.Reader.ReadAsync(l_CTS.Token);
+        }
+
+        private static async Task WaitUntil(Func<bool> p_Condition, int p_TimeoutMs = 3000)
+        {
+            var l_End = DateTime.UtcNow.AddMilliseconds(p_TimeoutMs);
+            while (!p_Condition() && DateTime.UtcNow < l_End)
+                await Task.Delay(20);
+        }
+
+        private static void Section(string p_Name) => Console.WriteLine($"\n== {p_Name}");
+
+        private static void Check(bool p_Condition, string p_What)
+        {
+            ++s_Checks;
+            if (p_Condition)
+                Console.WriteLine("  PASS  " + p_What);
+            else
+                Fail(p_What);
+        }
+
+        private static void Fail(string p_What)
+        {
+            ++s_Failures;
+            Console.WriteLine("  FAIL  " + p_What);
+        }
+    }
+}

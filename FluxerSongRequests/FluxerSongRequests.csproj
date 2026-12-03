@@ -1,0 +1,66 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!--
+        Build:  dotnet build -c Release -p:BeatSaberDir="D:\path\to\Beat Saber"
+        or run build.bat from the repository root, which finds the game folder for you.
+        With CopyToGame=true (the default) FluxerSongRequests.dll is copied into the game's Plugins folder.
+    -->
+
+    <PropertyGroup>
+        <TargetFramework>net48</TargetFramework>
+        <LangVersion>9.0</LangVersion>
+        <AssemblyName>FluxerSongRequests</AssemblyName>
+        <RootNamespace>FluxerSongRequests</RootNamespace>
+        <Version>1.0.0</Version>
+        <Nullable>disable</Nullable>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+        <BeatSaberDir Condition="'$(BeatSaberDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Beat Saber</BeatSaberDir>
+        <CopyToGame Condition="'$(CopyToGame)' == ''">true</CopyToGame>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <EmbeddedResource Include="manifest.json" />
+        <!-- Lets "dotnet build" target .NET Framework 4.8 without Visual Studio installed -->
+        <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+        <Reference Include="System.Net.Http" />
+    </ItemGroup>
+
+    <!-- Normal build: against the game, BSIPA and BeatSaberPlus' ChatPlexSDK as installed -->
+    <ItemGroup Condition="'$(FluxerRefStubs)' == ''">
+        <Reference Include="ChatPlexSDK_BS">
+            <HintPath>$(BeatSaberDir)\Plugins\ChatPlexSDK_BS.dll</HintPath>
+            <Private>False</Private>
+        </Reference>
+        <Reference Include="IPA.Loader">
+            <HintPath>$(BeatSaberDir)\Beat Saber_Data\Managed\IPA.Loader.dll</HintPath>
+            <Private>False</Private>
+        </Reference>
+        <Reference Include="UnityEngine.CoreModule">
+            <HintPath>$(BeatSaberDir)\Beat Saber_Data\Managed\UnityEngine.CoreModule.dll</HintPath>
+            <Private>False</Private>
+        </Reference>
+        <Reference Include="Newtonsoft.Json">
+            <HintPath>$(BeatSaberDir)\Libs\Newtonsoft.Json.dll</HintPath>
+            <Private>False</Private>
+        </Reference>
+    </ItemGroup>
+
+    <!-- Verification build without the game (tests/): reference assemblies built from the real ChatPlexSDK sources -->
+    <ItemGroup Condition="'$(FluxerRefStubs)' != ''">
+        <ProjectReference Include="..\tests\RefStubs\ChatPlexSDK_BS\ChatPlexSDK_BS.csproj" />
+        <ProjectReference Include="..\tests\RefStubs\IPA.Loader\IPA.Loader.csproj" />
+        <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+        <PackageReference Include="UnityEngine.Modules" Version="2021.3.33" IncludeAssets="compile" PrivateAssets="all" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="FluxerSongRequests.Tests" />
+    </ItemGroup>
+
+    <Target Name="CopyToBeatSaber" AfterTargets="Build" Condition="'$(FluxerRefStubs)' == '' And '$(CopyToGame)' == 'true' And Exists('$(BeatSaberDir)\Plugins')">
+        <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(BeatSaberDir)\Plugins" />
+        <Message Importance="high" Text="Copied FluxerSongRequests.dll to $(BeatSaberDir)\Plugins" />
+    </Target>
+
+</Project>

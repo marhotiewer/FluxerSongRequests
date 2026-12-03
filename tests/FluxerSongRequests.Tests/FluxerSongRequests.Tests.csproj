@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <!--
+        End-to-end test: runs the real FluxerSongRequests sources against an in-process fake Fluxer server
+        (gateway WebSocket + HTTP API). Run with: dotnet run -c Release
+    -->
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net8.0</TargetFramework>
+        <LangVersion>latest</LangVersion>
+        <Nullable>disable</Nullable>
+        <ImplicitUsings>disable</ImplicitUsings>
+        <AssemblyName>FluxerSongRequests.Tests</AssemblyName>
+        <NoWarn>NU1701</NoWarn>
+    </PropertyGroup>
+    <ItemGroup>
+        <FrameworkReference Include="Microsoft.AspNetCore.App" />
+        <Compile Include="..\..\FluxerSongRequests\**\*.cs" Exclude="..\..\FluxerSongRequests\obj\**;..\..\FluxerSongRequests\bin\**" LinkBase="FluxerSongRequests" />
+        <ProjectReference Include="..\RefStubs\ChatPlexSDK_BS\ChatPlexSDK_BS.csproj" />
+        <ProjectReference Include="..\RefStubs\IPA.Loader\IPA.Loader.csproj" />
+        <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+        <ProjectReference Include="..\RefStubs\UnityEngine.CoreModule\UnityEngine.CoreModule.csproj" />
+    </ItemGroup>
+</Project>

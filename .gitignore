@@ -1,0 +1,18 @@
+# Build output
+bin/
+obj/
+*.dll
+*.pdb
+*.zip
+
+# IDE / user files
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.DotSettings.user
+
+# OS
+Thumbs.db
+.DS_Store
