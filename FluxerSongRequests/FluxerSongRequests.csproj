@@ -9,8 +9,6 @@
     <PropertyGroup>
         <TargetFramework>net48</TargetFramework>
         <LangVersion>9.0</LangVersion>
-        <!-- BS+ ships ChatPlexSDK_BS with AssemblyCulture "en"; harmless -->
-        <NoWarn>$(NoWarn);CS8009</NoWarn>
         <AssemblyName>FluxerSongRequests</AssemblyName>
         <RootNamespace>FluxerSongRequests</RootNamespace>
         <Version>1.0.0</Version>
@@ -20,6 +18,13 @@
         <BeatSaberDir Condition="'$(BeatSaberDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Beat Saber</BeatSaberDir>
         <CopyToGame Condition="'$(CopyToGame)' == ''">true</CopyToGame>
     </PropertyGroup>
+
+    <ItemGroup>
+        <!-- BeatSaberPlus ships ChatPlexSDK_BS with culture "en". Use the same culture so the reference matches (otherwise CS8009). -->
+        <AssemblyAttribute Include="System.Reflection.AssemblyCultureAttribute">
+            <_Parameter1>en</_Parameter1>
+        </AssemblyAttribute>
+    </ItemGroup>
 
     <ItemGroup>
         <EmbeddedResource Include="manifest.json" />
