@@ -114,6 +114,7 @@ Each tip appears once, and again only if the problem comes back:
 | `[Fluxer] Not in a server yet` | Press **Add the bot to your server** in the Fluxer Settings card |
 | `[Fluxer] Request channel not found: …` | Fix the channel name under **Request channels** |
 | `[Fluxer] Bot token refused` | The token is wrong or was reset in Fluxer: paste the current one |
+| `[Fluxer] Can't reach Fluxer at …` | Self-hosted only: fix the **API URL** under *Show advanced settings* |
 | `[Fluxer] Can't post in #…` | Give the bot *Send Messages* in that channel |
 | `[Twitch] Not set up yet` / `No token set` / `No channel set` | Fill in the Twitch Settings card, or untick **Twitch** if you don't use it |
 
@@ -169,6 +170,7 @@ Look in `Beat Saber\Logs\_latest.log` for lines starting with `[Fluxer]`.
 | 404 page when adding the bot | The API URL points at the web app. Use `https://your-domain/api` |
 | Replies show the code instead of the song name (`ff / ff`), or search says it's disabled | BS+ safe mode is on: press **Disable safe mode** in the in-game Chat Request queue |
 | Connected, but `!bsr` does nothing | Check the channel name, that the bot can see the channel, that the Chat Request module is enabled, and that the queue is open |
+| `build.bat`: a file is "in use by another process" | Close Beat Saber, then run `build.bat` again |
 | `build.bat`: "ChatPlexSDK_BS could not be resolved" | BeatSaberPlus isn't installed in the game folder `build.bat` found. Pass the right folder as an argument |
 
 ---

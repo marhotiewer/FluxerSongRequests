@@ -102,6 +102,7 @@ namespace FluxerSongRequests
         {
             m_Gateway.OnDispatch    += Gateway_OnDispatch;
             m_Gateway.OnFatal       += Notice;
+            m_Gateway.OnProblem     += Notice;
         }
 
         ////////////////////////////////////////////////////////////////////////////

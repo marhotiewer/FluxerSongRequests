@@ -404,6 +404,32 @@ namespace FluxerSongRequests.Tests
             l_Service.Stop();
             await l_Conn.WaitClosedAsync();
 
+            Section("Wrong self-hosted API URL");
+            var l_SystemBeforeApi = s_System.Count;
+            l_Service.Start();
+            l_Service.WebPageOnPost(SettingsPost(p_Server, p_Fluxer: true, p_Twitch: false, p_ApiBase: p_Server.BaseUrl + "/oops"));
+            await Task.Delay(2500);
+            var l_Stray = await TryNextConnection(p_Server, 100);
+            Check(l_Stray == null, "no gateway connection without a working API (the token isn't sent elsewhere)");
+            Check(s_System.Count == l_SystemBeforeApi + 1 && s_System.Last() == $"Can't reach Fluxer at {p_Server.BaseUrl}/oops: check the API URL in the Fluxer Settings card", $"says once that the API can't be reached, while retrying (got: {s_System.Last()})");
+            l_Service.WebPageOnPost(SettingsPost(p_Server, p_Fluxer: true, p_Twitch: false));
+            l_Conn = await NextConnection(p_Server);
+            Check(l_Conn != null, "fixed URL: connects");
+            l_Service.Stop();
+            await l_Conn.WaitClosedAsync();
+
+            Section("Token refused by the API");
+            var l_SystemBefore401 = s_System.Count;
+            p_Server.GatewayBotStatus = 401;
+            var l_CallsBefore401 = p_Server.GatewayBotCalls;
+            l_Service.Start();
+            await WaitUntil(() => s_System.Count > l_SystemBefore401);
+            await Task.Delay(1000);
+            Check(s_System.Count == l_SystemBefore401 + 1 && s_System.Last().StartsWith("Bot token refused"), "a 401 says once that the token was refused");
+            Check(p_Server.GatewayBotCalls == l_CallsBefore401 + 1, "and stops instead of retrying");
+            p_Server.GatewayBotStatus = 200;
+            l_Service.Stop();
+
             RunTwitchTests(l_Service);
         }
 
@@ -500,16 +526,32 @@ namespace FluxerSongRequests.Tests
             l_Twitch2.HelixAPI.RaiseTokenValidateForTests(false);
             Check(l_Chat2.Count == 1 && l_Chat2.Last().StartsWith("Not set up yet"), "one line says what's missing, instead of BeatSaberPlus' token error");
             Check(l_Twitch2.StopCountForTests == 0, "Twitch isn't restarted at game start");
+            TwitchControl.OnServicesStarted();
+            Check(l_Chat2.Count == 1, "starting the same services again changes nothing");
+
+            Section("BeatSaberPlus re-creates its chat services");
+            FluxerConfig.Instance.TwitchEnabled = false;
+            var l_Twitch3   = new CP_SDK.Chat.Services.Twitch.TwitchService();
+            var l_Chat3     = new ConcurrentQueue<string>();
+            l_Twitch3.OnSystemMessage += (s, m) => l_Chat3.Enqueue(m);
+            CP_SDK.Chat.Service.MultiplexerForTests = new CP_SDK.Chat.Services.ChatServiceMultiplexer(new List<IChatService> { l_Twitch3, p_Service });
+            TwitchControl.OnServicesStarted();
+            l_Twitch3.HelixAPI.RaiseTokenValidateForTests(true);
+            l_Twitch3.SystemMessageForTests("anything");
+            Check(!l_Twitch3.ConnectedForTests && l_Chat3.IsEmpty, "the new Twitch is switched off too");
+            FluxerConfig.Instance.TwitchEnabled = true;
+            TwitchControl.OnSettingsSaved();
+            Check(l_Twitch3.StopCountForTests == 1 && l_Twitch3.StartCountForTests == 1 && l_Chat3.Count == 1 && l_Chat3.Last().StartsWith("Not set up yet"), "and switches back on with one notice");
         }
 
-        private static Dictionary<string, string> SettingsPost(FakeFluxer p_Server, bool p_Fluxer, bool p_Twitch, string p_Token = TOKEN, string p_Channels = "song-requests")
+        private static Dictionary<string, string> SettingsPost(FakeFluxer p_Server, bool p_Fluxer, bool p_Twitch, string p_Token = TOKEN, string p_Channels = "song-requests", string p_ApiBase = null)
         {
             var l_Post = new Dictionary<string, string>
             {
                 ["fluxer_token"]    = Uri.EscapeDataString(p_Token),
                 ["fluxer_channels"] = p_Channels,
                 ["fluxer_cansend"]  = "on",
-                ["fluxer_apibase"]  = Uri.EscapeDataString(p_Server != null ? ApiUrl(p_Server) : FluxerConfig.Instance.ApiBaseUrl)
+                ["fluxer_apibase"]  = Uri.EscapeDataString(p_ApiBase ?? (p_Server != null ? ApiUrl(p_Server) : FluxerConfig.Instance.ApiBaseUrl))
             };
 
             /// Like a browser: unticked boxes are left out

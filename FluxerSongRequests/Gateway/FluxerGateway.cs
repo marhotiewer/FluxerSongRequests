@@ -42,6 +42,10 @@ namespace FluxerSongRequests.Gateway
         internal event Action<string, JToken>   OnDispatch;
         /// <summary>The gateway refused us for good (bad token...): the client stops. The text is for the in-game chat.</summary>
         internal event Action<string>           OnFatal;
+        /// <summary>A problem the client keeps retrying through. The text is for the in-game chat.</summary>
+        internal event Action<string>           OnProblem;
+
+        private const string TOKEN_REFUSED_TEXT = "Bot token refused: paste the current one in the Fluxer Settings card";
 
         private readonly Random     m_Random    = new Random();
         private readonly object     m_Lock      = new object();
@@ -151,6 +155,18 @@ namespace FluxerSongRequests.Gateway
                 try
                 {
                     l_Result = await RunConnection(p_Token).ConfigureAwait(false);
+                }
+                catch (FluxerTokenRefusedException)
+                {
+                    Fatal(TOKEN_REFUSED_TEXT);
+                    break;
+                }
+                catch (FluxerApiUnreachableException l_Exception)
+                {
+                    if (p_Token.IsCancellationRequested)
+                        break;
+
+                    Problem($"Can't reach Fluxer at {l_Exception.Message}: check the API URL in the Fluxer Settings card");
                 }
                 catch (Exception l_Exception)
                 {
@@ -342,7 +358,7 @@ namespace FluxerSongRequests.Gateway
             switch (l_Code)
             {
                 case 4004:
-                    Fatal("Bot token refused: paste the current one in the Fluxer Settings card");
+                    Fatal(TOKEN_REFUSED_TEXT);
                     return EConnectionResult.Fatal;
 
                 case 4010:
@@ -374,6 +390,14 @@ namespace FluxerSongRequests.Gateway
             Log.Error(p_Message);
 
             try { OnFatal?.Invoke(p_Message); }
+            catch (Exception l_Exception) { Log.Error(l_Exception); }
+        }
+
+        private void Problem(string p_Message)
+        {
+            Log.Warning(p_Message);
+
+            try { OnProblem?.Invoke(p_Message); }
             catch (Exception l_Exception) { Log.Error(l_Exception); }
         }
 

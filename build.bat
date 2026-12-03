@@ -73,6 +73,13 @@ if errorlevel 1 (
     echo      then open a NEW command prompt and run build.bat again.
     goto :fail
 )
+dotnet --list-sdks 2>nul | findstr /r "." >nul
+if errorlevel 1 (
+    echo  [X] Only the .NET runtime is installed, the SDK is needed to build. Install it with:
+    echo          winget install Microsoft.DotNet.SDK.8
+    echo      then open a NEW command prompt and run build.bat again.
+    goto :fail
+)
 echo  [OK] .NET SDK
 
 rem --- 3. Build and install ---------------------------------------------------
@@ -84,6 +91,7 @@ dotnet build "%~dp0FluxerSongRequests\FluxerSongRequests.csproj" -c Release -nol
 if errorlevel 1 (
     echo.
     echo  [X] Build failed, see the errors above.
+    echo      If a file is "in use by another process", close Beat Saber and run build.bat again.
     goto :fail
 )
 

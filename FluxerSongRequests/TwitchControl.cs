@@ -55,17 +55,25 @@ namespace FluxerSongRequests
             string l_Notice;
             lock (s_Lock)
             {
-                if (s_Twitch != null)
+                var l_Twitch = CP_SDK.Chat.Service.Multiplexer?.Services?.OfType<TwitchService>().FirstOrDefault();
+                if (l_Twitch != null && l_Twitch == s_Twitch)
                     return;
 
-                var l_Twitch = CP_SDK.Chat.Service.Multiplexer?.Services?.OfType<TwitchService>().FirstOrDefault();
                 if (l_Twitch?.HelixAPI == null || TokenValidateHandler(l_Twitch) == null)
                 {
                     Log.Warning("Couldn't find BeatSaberPlus' Twitch chat: the Twitch switch won't work");
                     return;
                 }
 
-                s_Twitch = l_Twitch;
+                /// BeatSaberPlus re-creates its services when every module released them and one starts again:
+                /// the new Twitch starts with its token check hooked, so begin from scratch
+                s_Twitch        = l_Twitch;
+                s_Forward       = null;
+                s_TurnedOff     = false;
+                s_SetupNotice   = null;
+                s_KnownToken    = null;
+                s_Shown.Clear();
+
                 if (l_Twitch.m_OnSystemMessageCallbacks.TryRemove(l_Twitch, out var l_Subscribers))
                     s_Forward = l_Subscribers;
                 l_Twitch.OnSystemMessage += Filter;

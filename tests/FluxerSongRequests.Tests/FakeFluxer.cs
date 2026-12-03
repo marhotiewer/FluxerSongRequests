@@ -33,6 +33,8 @@ namespace FluxerSongRequests.Tests
         internal string BaseUrl { get; private set; }
         internal int    GatewayBotCalls;
         internal string LastGatewayBotAuthorization;
+        /// <summary>Status code for GET /v1/gateway/bot, 200 = answer normally</summary>
+        internal volatile int GatewayBotStatus = 200;
         internal string LastGatewayQuery;
 
         /// <summary>Each accepted gateway socket</summary>
@@ -54,6 +56,8 @@ namespace FluxerSongRequests.Tests
             {
                 Interlocked.Increment(ref GatewayBotCalls);
                 LastGatewayBotAuthorization = p_Context.Request.Headers.Authorization.ToString();
+                if (GatewayBotStatus != 200)
+                    return Results.StatusCode(GatewayBotStatus);
                 return Results.Text(new JObject { ["url"] = BaseUrl.Replace("http://", "ws://") + "/gw", ["shards"] = 1 }.ToString(), "application/json");
             });
 

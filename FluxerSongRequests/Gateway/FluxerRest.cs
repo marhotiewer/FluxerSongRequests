@@ -10,6 +10,17 @@ using System.Threading.Tasks;
 
 namespace FluxerSongRequests.Gateway
 {
+    /// <summary>The API answered 401 to the bot token</summary>
+    internal sealed class FluxerTokenRefusedException : Exception
+    {
+    }
+
+    /// <summary>A self-hosted API URL that doesn't answer like a Fluxer API</summary>
+    internal sealed class FluxerApiUnreachableException : Exception
+    {
+        internal FluxerApiUnreachableException(string p_ApiBase) : base(p_ApiBase) { }
+    }
+
     /// <summary>
     /// The few Fluxer HTTP API calls the service needs. Messages are sent one at a time, in order, and 429s are retried.
     /// </summary>
@@ -21,6 +32,7 @@ namespace FluxerSongRequests.Gateway
 
         private readonly HttpClient                                     m_Client;
         private readonly string                                         m_ApiBase;
+        private readonly bool                                           m_IsOfficialApi;
         private readonly BlockingCollection<(string Channel, string Content)> m_Outgoing = new BlockingCollection<(string, string)>(100);
         private readonly CancellationTokenSource                        m_CTS     = new CancellationTokenSource();
         private readonly Task                                           m_SendTask;
@@ -33,7 +45,8 @@ namespace FluxerSongRequests.Gateway
 
         internal FluxerRest(string p_ApiBase, string p_Token)
         {
-            m_ApiBase   = p_ApiBase;
+            m_ApiBase       = p_ApiBase;
+            m_IsOfficialApi = p_ApiBase == FluxerConfig.DEFAULT_API_BASE_URL;
             m_Client    = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
             m_Client.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "Bot " + p_Token);
             m_Client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", s_UserAgent);
@@ -56,34 +69,44 @@ namespace FluxerSongRequests.Gateway
         ////////////////////////////////////////////////////////////////////////////
 
         /// <summary>
-        /// GET /v1/gateway/bot. Falls back to the official gateway if the call fails.
+        /// GET /v1/gateway/bot. Throws FluxerTokenRefusedException on a 401. Any other failure falls back to the
+        /// official gateway for the official API, and throws FluxerApiUnreachableException for a self-hosted one:
+        /// its gateway can't be guessed, and the token must not be sent to another instance.
         /// </summary>
         internal async Task<string> GetGatewayUrl(CancellationToken p_Token)
         {
+            string l_Problem;
             try
             {
                 using (var l_Response = await m_Client.GetAsync(m_ApiBase + "/v1/gateway/bot", p_Token).ConfigureAwait(false))
                 {
-                    var l_Body = await l_Response.Content.ReadAsStringAsync().ConfigureAwait(false);
-
                     if (l_Response.StatusCode == HttpStatusCode.Unauthorized)
-                        Log.Warning("GET /gateway/bot answered 401: the bot token looks wrong");
-                    else if (l_Response.IsSuccessStatusCode)
+                        throw new FluxerTokenRefusedException();
+
+                    if (l_Response.IsSuccessStatusCode)
                     {
-                        var l_Url = JObject.Parse(l_Body).Value<string>("url");
+                        var l_Body  = await l_Response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                        var l_Url   = JObject.Parse(l_Body).Value<string>("url");
                         if (!string.IsNullOrEmpty(l_Url))
                             return l_Url;
+
+                        l_Problem = "no gateway URL in the answer";
                     }
                     else
-                        Log.Warning($"GET /gateway/bot answered {(int)l_Response.StatusCode}");
+                        l_Problem = $"answered {(int)l_Response.StatusCode}";
                 }
             }
-            catch (Exception l_Exception) when (!p_Token.IsCancellationRequested)
+            catch (Exception l_Exception) when (!(l_Exception is FluxerTokenRefusedException) && !p_Token.IsCancellationRequested)
             {
-                Log.Warning("Could not get the gateway URL: " + l_Exception.Message);
+                l_Problem = l_Exception.Message;
             }
 
-            return FALLBACK_GATEWAY_URL;
+            Log.Warning($"GET {m_ApiBase}/v1/gateway/bot: {l_Problem}");
+
+            if (m_IsOfficialApi)
+                return FALLBACK_GATEWAY_URL;
+
+            throw new FluxerApiUnreachableException(m_ApiBase);
         }
 
         /// <summary>
