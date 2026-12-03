@@ -87,9 +87,13 @@ namespace CP_SDK.Chat.Services.Twitch
             => new List<(IChatService, IChatChannel)>().AsReadOnly();
 
         public TwitchHelix HelixAPI { get; private set; } = null;
+        public string OAuthToken => TokenForTests;
 
         /// Test hooks
+        public string TokenForTests = "";
         public bool ConnectedForTests;
+        /// Like the real Stop(), which waits for Twitch's background tasks: make one of them post while Stop waits
+        public bool PostFromBackgroundOnStopForTests;
         public int  StartCountForTests;
         public int  StopCountForTests;
 
@@ -100,7 +104,14 @@ namespace CP_SDK.Chat.Services.Twitch
         }
 
         public void Start() { ++StartCountForTests; }
-        public void Stop()  { ++StopCountForTests; ConnectedForTests = false; }
+        public void Stop()
+        {
+            ++StopCountForTests;
+            ConnectedForTests = false;
+
+            if (PostFromBackgroundOnStopForTests)
+                System.Threading.Tasks.Task.Run(() => m_OnSystemMessageCallbacks?.InvokeAll(this, "background message")).Wait();
+        }
 
         private void HelixAPI_OnTokenValidate(bool p_Valid, Helix_TokenValidate p_Result, string p_TokenUserID)
         {
@@ -113,6 +124,10 @@ namespace CP_SDK.Chat.Services.Twitch
         /// Like the real WebPageOnPost -> OnCredentialsUpdated with no Twitch channel set: posts even when not connected
         public void WebPageOnPost(Dictionary<string, string> p_PostData)
             => m_OnSystemMessageCallbacks?.InvokeAll(this, "<b><color=red>No channel configured, messages won't be displayed</color></b>");
+
+        /// Any other system message Twitch can post (missing token permissions...)
+        public void SystemMessageForTests(string p_Message)
+            => m_OnSystemMessageCallbacks?.InvokeAll(this, p_Message);
 
         public void RecacheEmotes() { }
         public string WebPageHTMLForm() => string.Empty;

@@ -19,6 +19,7 @@ namespace FluxerSongRequests
         [JsonProperty] public bool          FluxerEnabled       = false;
         /// <summary>BeatSaberPlus' built-in Twitch chat. Off (default): Twitch never connects or posts (no token warnings).</summary>
         [JsonProperty] public bool          TwitchEnabled       = false;
+        /// <summary>The bot's token from Fluxer: "application id.secret"</summary>
         [JsonProperty] public string        BotToken            = "";
         /// <summary>Channel IDs or names (with or without #) to read requests from. Empty = every text channel the bot can see.</summary>
         [JsonProperty] public List<string>  Channels            = new List<string>();

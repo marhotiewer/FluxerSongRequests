@@ -17,6 +17,8 @@ namespace FluxerSongRequests.Gateway
     {
         internal const string FALLBACK_GATEWAY_URL = "wss://gateway.fluxer.app";
 
+        private static readonly string s_UserAgent = $"FluxerSongRequests-BeatSaberPlus (BSIPA mod, {typeof(FluxerRest).Assembly.GetName().Version.ToString(3)})";
+
         private readonly HttpClient                                     m_Client;
         private readonly string                                         m_ApiBase;
         private readonly BlockingCollection<(string Channel, string Content)> m_Outgoing = new BlockingCollection<(string, string)>(100);
@@ -34,7 +36,7 @@ namespace FluxerSongRequests.Gateway
             m_ApiBase   = p_ApiBase;
             m_Client    = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
             m_Client.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "Bot " + p_Token);
-            m_Client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "FluxerSongRequests-BeatSaberPlus (BSIPA mod, 1.0.0)");
+            m_Client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", s_UserAgent);
 
             m_SendTask = Task.Run(SendLoop);
         }

@@ -43,7 +43,7 @@ The zip installs every BS+ module into `Beat Saber\Plugins`. You only need these
 | --- | --- |
 | `ChatPlexSDK_BS.dll` | **Required.** The BS+ core every module runs on |
 | `BeatSaberPlus_ChatRequest.dll` | **Required.** The song request queue |
-| `BeatSaberPlus_Chat.dll` | Optional. In-game chat panel; shows "Connected to Fluxer" and errors. Handy while setting up |
+| `BeatSaberPlus_Chat.dll` | Optional. In-game chat panel; shows the connection status and setup tips. Handy while setting up |
 | `BeatSaberPlus_ChatEmoteRain.dll`, `_ChatIntegrations`, `_GameTweaker`, `_MenuMusic`, `_Multiplayer`, `_NoteTweaker`, `_SongChartVisualizer`, `_SongOverlay` | Not needed: delete them, or disable them in **BeatSaber+ → Settings** |
 
 Start the game once and enable the **Chat Request** module in **BeatSaber+ → Settings**. BS+ modules start disabled.
@@ -104,6 +104,22 @@ token is invalid/expired"* every time. With this mod, Twitch stays off until you
 at the bottom of the settings page: it never connects and never posts in your chat. **Fluxer** has the same switch.
 Changes apply as soon as you press **Save**.
 
+### What the in-game chat tells you
+
+Each tip appears once, and again only if the problem comes back:
+
+| In-game chat | What to do |
+| --- | --- |
+| `[Fluxer] No bot token set` | Paste the bot token in the Fluxer Settings card |
+| `[Fluxer] Not in a server yet` | Press **Add the bot to your server** in the Fluxer Settings card |
+| `[Fluxer] Request channel not found: …` | Fix the channel name under **Request channels** |
+| `[Fluxer] Bot token refused` | The token is wrong or was reset in Fluxer: paste the current one |
+| `[Fluxer] Can't post in #…` | Give the bot *Send Messages* in that channel |
+| `[Twitch] Not set up yet` / `No token set` / `No channel set` | Fill in the Twitch Settings card, or untick **Twitch** if you don't use it |
+
+When something works, BeatSaberPlus says so itself: *Success connecting to Fluxer*, *Success joining #song-requests*,
+and *Success leaving …* when you turn a platform off.
+
 ---
 
 ## For your friends
@@ -147,13 +163,10 @@ Look in `Beat Saber\Logs\_latest.log` for lines starting with `[Fluxer]`.
 
 | Problem | Fix |
 | --- | --- |
-| "Your Twitch token is invalid/expired" in the in-game chat | **Twitch** is ticked in the *Chat Platforms* card. Untick it if you don't use Twitch |
-| Nothing connects to Fluxer | Tick **Fluxer** in the *Chat Platforms* card and press **Save** |
+| Nothing connects to Fluxer, and the chat says nothing | Tick **Fluxer** in the *Chat Platforms* card and press **Save** |
 | No *Fluxer Settings* card on the settings page | The mod didn't load. Check `FluxerSongRequests.dll` and `ChatPlexSDK_BS.dll` are in `Plugins` and read the log |
 | "Authorization failed: Unknown application" when adding the bot | The invite went to the wrong Fluxer instance. Set the **API URL** (self-hosted) and save first |
 | 404 page when adding the bot | The API URL points at the web app. Use `https://your-domain/api` |
-| "Fluxer refused the bot token" | The token is wrong or was reset in Fluxer. Paste the current one and save |
-| "The Fluxer bot can't post in #…" | Give the bot *Send Messages* in that channel |
 | Replies show the code instead of the song name (`ff / ff`), or search says it's disabled | BS+ safe mode is on: press **Disable safe mode** in the in-game Chat Request queue |
 | Connected, but `!bsr` does nothing | Check the channel name, that the bot can see the channel, that the Chat Request module is enabled, and that the queue is open |
 | `build.bat`: "ChatPlexSDK_BS could not be resolved" | BeatSaberPlus isn't installed in the game folder `build.bat` found. Pass the right folder as an argument |
@@ -169,7 +182,7 @@ FluxerSongRequests/          the mod (C#, .NET Framework 4.8, BSIPA plugin)
   Gateway/FluxerGateway.cs   Fluxer gateway v1: hello, identify, heartbeats, resume, reconnect with backoff
   Gateway/FluxerRest.cs      GET /v1/gateway/bot, POST /v1/channels/{id}/messages (in order, retries 429)
   Web/FluxerWebPage.cs       the Fluxer Settings and Chat Platforms cards on BS+'s chat settings page
-  TwitchSwitch.cs            optional off switch for BS+'s built-in Twitch chat
+  TwitchControl.cs           on/off switch for BS+'s built-in Twitch chat, and its setup tips
   FluxerConfig.cs            settings file
   manifest.json              BSIPA manifest
 tests/

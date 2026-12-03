@@ -37,11 +37,6 @@ namespace FluxerSongRequests
             }
         }
 
-        [OnStart]
-        public void OnApplicationStart()
-        {
-        }
-
         [OnExit]
         public void OnApplicationQuit()
         {

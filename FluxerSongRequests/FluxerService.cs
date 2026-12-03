@@ -78,10 +78,19 @@ namespace FluxerSongRequests
         private readonly ConcurrentDictionary<string, FluxerChannel> m_Channels     = new ConcurrentDictionary<string, FluxerChannel>();
         private readonly ConcurrentDictionary<string, bool>         m_WarnedChannels = new ConcurrentDictionary<string, bool>();
 
+        private readonly object                                     m_NoticeLock    = new object();
+        private readonly ConcurrentDictionary<string, bool>         m_PendingGuilds = new ConcurrentDictionary<string, bool>();
+
         private FluxerRest  m_Rest;
         private bool        m_Started;
         private string      m_SelfId;
         private string      m_SelfName;
+        /// <summary>BeatSaberPlus says "Success connecting" once per connection, not after every silent reconnect</summary>
+        private bool        m_LoginAnnounced;
+        /// <summary>All servers from READY have arrived, so missing channels can be told apart from loading ones</summary>
+        private volatile bool m_GuildsLoaded;
+        /// <summary>The setup problem last shown in chat, so each one is said once</summary>
+        private string      m_Notice;
 
         /// <summary>For the test harness</summary>
         internal FluxerGateway Gateway => m_Gateway;
@@ -92,7 +101,7 @@ namespace FluxerSongRequests
         public FluxerService()
         {
             m_Gateway.OnDispatch    += Gateway_OnDispatch;
-            m_Gateway.OnFatal       += (p_Message) => SystemMessage(p_Message);
+            m_Gateway.OnFatal       += Notice;
         }
 
         ////////////////////////////////////////////////////////////////////////////
@@ -101,8 +110,8 @@ namespace FluxerSongRequests
         public void Start()
         {
             /// BeatSaberPlus starts its own Twitch service right before this one
-            try { TwitchSwitch.ApplyOnStart(); }
-            catch (Exception l_Exception) { Log.Error("Failed to apply the Twitch setting"); Log.Error(l_Exception); }
+            try { TwitchControl.OnServicesStarted(); }
+            catch (Exception l_Exception) { Log.Error("Failed to set up the Twitch switch"); Log.Error(l_Exception); }
 
             lock (m_Lock)
             {
@@ -128,16 +137,19 @@ namespace FluxerSongRequests
 
         private void Connect()
         {
+            ClearNotice();
+
             var l_Config = FluxerConfig.Instance;
             if (!l_Config.FluxerEnabled)
             {
-                Log.Info("Fluxer is turned off in the chat settings page");
+                Log.Info("Fluxer is off");
                 return;
             }
 
             if (string.IsNullOrEmpty(l_Config.BotToken))
             {
-                Log.Info("No bot token set, Fluxer is disabled until one is saved in the chat settings page");
+                Log.Info("No bot token set");
+                Notice("No bot token set: paste it in the Fluxer Settings card");
                 return;
             }
 
@@ -160,22 +172,26 @@ namespace FluxerSongRequests
 
             m_Channels.Clear();
             m_Guilds.Clear();
+            m_PendingGuilds.Clear();
             m_WarnedChannels.Clear();
-            m_SelfId    = null;
-            m_SelfName  = null;
+            m_SelfId            = null;
+            m_SelfName          = null;
+            m_LoginAnnounced    = false;
+            m_GuildsLoaded      = false;
         }
 
         /// <summary>
-        /// Apply new settings: reconnect if the credentials changed, otherwise only re-evaluate the watched channels
+        /// Apply new settings: reconnect if Fluxer was switched or the credentials changed, otherwise only
+        /// re-evaluate the watched channels
         /// </summary>
-        internal void OnSettingsChanged(bool p_CredentialsChanged)
+        internal void OnSettingsChanged(bool p_Reconnect)
         {
             lock (m_Lock)
             {
                 if (!m_Started)
                     return;
 
-                if (p_CredentialsChanged)
+                if (p_Reconnect)
                 {
                     Disconnect();
                     Connect();
@@ -271,10 +287,28 @@ namespace FluxerSongRequests
             var l_User = p_Data["user"];
             m_SelfId    = l_User?.Value<string>("id");
             m_SelfName  = l_User?.Value<string>("global_name") ?? l_User?.Value<string>("username") ?? "bot";
-
             Log.Info($"Logged in to Fluxer as {m_SelfName} ({m_SelfId})");
-            SystemMessage($"Connected to Fluxer as {m_SelfName}");
-            m_OnLoginCallbacks.InvokeAll(this);
+
+            /// Servers in READY arrive one by one as GUILD_CREATE
+            m_PendingGuilds.Clear();
+            if (p_Data["guilds"] is JArray l_Guilds)
+            {
+                foreach (var l_Guild in l_Guilds)
+                {
+                    var l_Id = l_Guild.Value<string>("id");
+                    if (l_Id != null && !m_Guilds.ContainsKey(l_Id))
+                        m_PendingGuilds[l_Id] = true;
+                }
+            }
+            m_GuildsLoaded = m_PendingGuilds.IsEmpty;
+
+            if (!m_LoginAnnounced)
+            {
+                m_LoginAnnounced = true;
+                m_OnLoginCallbacks.InvokeAll(this);
+            }
+
+            CheckSetup();
         }
 
         private void OnGuildCreate(JToken p_Data)
@@ -306,6 +340,9 @@ namespace FluxerSongRequests
             m_Guilds[l_Id] = l_Guild;
             Log.Info($"Joined server \"{l_Guild.Name}\" ({l_Guild.Channels.Count} visible channels)");
 
+            if (m_PendingGuilds.TryRemove(l_Id, out _) && m_PendingGuilds.IsEmpty)
+                m_GuildsLoaded = true;
+
             RefreshWatchedChannels();
         }
 
@@ -321,8 +358,9 @@ namespace FluxerSongRequests
 
         private void OnGuildDelete(JToken p_Data)
         {
+            /// unavailable = a short outage on Fluxer's side: keep everything, the server comes back with GUILD_CREATE
             var l_Id = p_Data.Value<string>("id") ?? p_Data.Value<string>("guild_id");
-            if (l_Id == null || !m_Guilds.TryRemove(l_Id, out _))
+            if (l_Id == null || p_Data.Value<bool?>("unavailable") == true || !m_Guilds.TryRemove(l_Id, out _))
                 return;
 
             foreach (var l_Channel in m_Channels.Values.Where(x => x.GuildId == l_Id).ToList())
@@ -330,6 +368,8 @@ namespace FluxerSongRequests
                 if (m_Channels.TryRemove(l_Channel.Id, out _))
                     m_OnLeaveRoomCallbacks.InvokeAll(this, l_Channel);
             }
+
+            CheckSetup();
         }
 
         private void UpsertRole(string p_GuildId, JToken p_Role)
@@ -386,6 +426,8 @@ namespace FluxerSongRequests
 
             if (m_Channels.TryRemove(l_Id, out var l_Removed))
                 m_OnLeaveRoomCallbacks.InvokeAll(this, l_Removed);
+
+            CheckSetup();
         }
 
         private static void AddRole(GuildInfo p_Guild, JToken p_Role)
@@ -455,6 +497,25 @@ namespace FluxerSongRequests
                         l_Channel.Name = "#" + l_Info.Name;
                 }
             }
+
+            CheckSetup();
+        }
+
+        /// <summary>
+        /// Once every server has loaded: say if the bot is in no server, or none of the request channels exist
+        /// </summary>
+        private void CheckSetup()
+        {
+            if (!m_GuildsLoaded)
+                return;
+
+            var l_Filters = FluxerConfig.Instance.Channels;
+            if (m_Guilds.IsEmpty)
+                Notice("Not in a server yet: press \"Add the bot to your server\" in the Fluxer Settings card");
+            else if (l_Filters.Count > 0 && m_Channels.IsEmpty)
+                Notice($"Request channel{(l_Filters.Count > 1 ? "s" : "")} not found: {string.Join(", ", l_Filters)}. Check the names in the Fluxer Settings card");
+            else
+                ClearNotice();
         }
 
         private bool IsWatched(string p_GuildId, string p_ChannelId)
@@ -639,9 +700,34 @@ namespace FluxerSongRequests
                 return;
 
             var l_Name = m_Channels.TryGetValue(p_ChannelId, out var l_Channel) ? l_Channel.Name : p_ChannelId;
-            SystemMessage($"The Fluxer bot can't post in {l_Name}: give it the Send Messages permission there");
+            SystemMessage($"Can't post in {l_Name}: give the bot the Send Messages permission there");
         }
 
+        /// <summary>
+        /// Tell the streamer about a setup problem, once: the same text isn't repeated until the problem went away
+        /// </summary>
+        private void Notice(string p_Message)
+        {
+            lock (m_NoticeLock)
+            {
+                if (p_Message == m_Notice)
+                    return;
+
+                m_Notice = p_Message;
+            }
+
+            SystemMessage(p_Message);
+        }
+
+        private void ClearNotice()
+        {
+            lock (m_NoticeLock)
+                m_Notice = null;
+        }
+
+        /// <summary>
+        /// A line in the in-game chat, shown by BeatSaberPlus as "[Fluxer] ..."
+        /// </summary>
         private void SystemMessage(string p_Message)
         {
             try

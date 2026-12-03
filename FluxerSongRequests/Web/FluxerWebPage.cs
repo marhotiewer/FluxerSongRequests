@@ -39,7 +39,6 @@ namespace FluxerSongRequests.Web
             var l_OldToken      = p_Config.BotToken;
             var l_OldApi        = p_Config.NormalizedApiBaseUrl;
             var l_OldEnabled    = p_Config.FluxerEnabled;
-            var l_OldTwitch     = p_Config.TwitchEnabled;
 
             /// Unchecked checkboxes are not posted at all
             p_Config.FluxerEnabled      = false;
@@ -73,8 +72,7 @@ namespace FluxerSongRequests.Web
             Log.Info("Settings saved" + (l_Reconnect ? (p_Config.FluxerEnabled ? ", reconnecting" : ", disconnecting") : ""));
             p_Service.OnSettingsChanged(l_Reconnect);
 
-            if (l_OldTwitch != p_Config.TwitchEnabled)
-                TwitchSwitch.ApplyNow();
+            TwitchControl.OnSettingsSaved();
         }
 
         ////////////////////////////////////////////////////////////////////////////

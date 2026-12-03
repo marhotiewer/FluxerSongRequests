@@ -40,7 +40,7 @@ namespace FluxerSongRequests.Gateway
 
         /// <summary>Every Dispatch: event name and payload. Called from a background thread.</summary>
         internal event Action<string, JToken>   OnDispatch;
-        /// <summary>The gateway refused us for good (bad token...): the client stops</summary>
+        /// <summary>The gateway refused us for good (bad token...): the client stops. The text is for the in-game chat.</summary>
         internal event Action<string>           OnFatal;
 
         private readonly Random     m_Random    = new Random();
@@ -342,13 +342,13 @@ namespace FluxerSongRequests.Gateway
             switch (l_Code)
             {
                 case 4004:
-                    Fatal("Fluxer refused the bot token. Check it in the BeatSaberPlus chat settings page.");
+                    Fatal("Bot token refused: paste the current one in the Fluxer Settings card");
                     return EConnectionResult.Fatal;
 
                 case 4010:
                 case 4011:
                 case 4012:
-                    Fatal($"Fluxer closed the connection ({l_Code} {p_Description}). This mod may need an update.");
+                    Fatal($"Connection refused ({l_Code} {p_Description}): this mod may need an update");
                     return EConnectionResult.Fatal;
 
                 case 4007:
